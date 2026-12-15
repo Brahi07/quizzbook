@@ -20,8 +20,14 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
     if (mode === "signup") {
       const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { username } } });
       if (error) setError(error.message);
-      else if (!data.session) setInfo("Compte créé, mais la confirmation par e-mail est encore active côté serveur.");
-      else { router.replace(next); router.refresh(); }
+      else {
+        // Le compte est auto-confirmé en base : on ouvre la session tout de suite si le serveur n'en a pas renvoyé.
+        if (!data.session) {
+          const { error: e2 } = await supabase.auth.signInWithPassword({ email, password });
+          if (e2) { setBusy(false); return setError("Compte créé, mais la connexion automatique a échoué. Connecte-toi."); }
+        }
+        router.replace(next); router.refresh();
+      }
     } else {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) setError("E-mail ou mot de passe incorrect.");
