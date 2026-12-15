@@ -2,20 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
-}
+:root { --bg:#0e0b1a; --card:#1a1530; --line:#2d2650; --ink:#f4f1ff; --mute:#9d95c4; --brand:#8b5cf6; --accent:#fbbf24; --ok:#34d399; --bad:#f87171; }
+html, body { background: var(--bg); color: var(--ink); }
+body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 font-semibold transition active:scale-95 disabled:opacity-50; }
+.btn-brand { background: var(--brand); color: white; }
+.btn-ghost { background: var(--card); border: 1px solid var(--line); }
+.field { @apply w-full rounded-xl px-4 py-3 outline-none; background: var(--card); border: 1px solid var(--line); }
+.field:focus { border-color: var(--brand); }
+@keyframes pop { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
+.pop { animation: pop .25s ease-out; }
+.feed { scroll-snap-type: y mandatory; overflow-y: auto; }
+.feed > * { scroll-snap-align: start; scroll-snap-stop: always; }
