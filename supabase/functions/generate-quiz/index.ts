@@ -40,9 +40,8 @@ const SCHEMA = {
   required: ["title", "questions"],
 };
 
-async function callAI(system: string, user: string, signal: AbortSignal): Promise<string> {
+async function callAI(system: string, user: string, signal: AbortSignal, key: string): Promise<string> {
   const provider = (Deno.env.get("AI_PROVIDER") ?? "gemini").toLowerCase();
-  const key = Deno.env.get("AI_API_KEY") ?? Deno.env.get("GEMINI_API_KEY")!;
   if (provider === "gemini") {
     const model = Deno.env.get("AI_MODEL") ?? "gemini-2.5-flash";
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -103,12 +102,12 @@ Deno.serve(async (req) => {
   if (mode === "text" && prompt.length < 80) return json({ error: "Le texte est trop court pour générer un quiz (80 caractères minimum)." }, 400);
   if (mode === "text" && prompt.length > MAX_TEXT) return json({ error: `Le texte est trop long (maximum ${MAX_TEXT} caractères). Colle-le en plusieurs parties.` }, 400);
 
-  if (!(Deno.env.get("AI_API_KEY") ?? Deno.env.get("GEMINI_API_KEY"))) {
-    return json({ error: "La génération par IA n'est pas encore activée sur ce serveur." }, 503);
-  }
+  // Clé IA : secret d'environnement s'il existe, sinon coffre Supabase Vault (lisible par la clé de service uniquement)
+  const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const aiKey = Deno.env.get("AI_API_KEY") ?? Deno.env.get("GEMINI_API_KEY") ?? ((await admin.rpc("get_ai_key")).data as string | null);
+  if (!aiKey) return json({ error: "La génération par IA n'est pas encore activée sur ce serveur." }, 503);
 
   // Limites d'usage et protection contre les doubles clics (journal écrit avec la clé de service)
-  const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const since24h = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
   const { count: used } = await admin.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("created_at", since24h);
   if ((used ?? 0) >= DAILY_LIMIT) return json({ error: `Limite atteinte : ${DAILY_LIMIT} générations par 24 h.` }, 429);
@@ -138,7 +137,7 @@ Deno.serve(async (req) => {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 55000);
   try {
-    const raw = await callAI(system, userMsg, ctrl.signal);
+    const raw = await callAI(system, userMsg, ctrl.signal, aiKey);
     const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
     const questions = (Array.isArray(parsed.questions) ? parsed.questions : []).flatMap((q: Record<string, unknown>) => {
       const text = String(q.text ?? "").trim().slice(0, 500);
