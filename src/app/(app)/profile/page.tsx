@@ -17,6 +17,7 @@ export default function ProfilePage() {
   const [tab, setTab] = useState<"quiz" | "records">("quiz");
   const [editing, setEditing] = useState(false); const [name, setName] = useState(""); const [bio, setBio] = useState("");
   const [msg, setMsg] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser(); if (!user) return;
@@ -30,7 +31,7 @@ export default function ProfilePage() {
     if (pr.data) { setP(pr.data); setName(pr.data.username); setBio(pr.data.bio ?? ""); }
     setQuizzes(qz.data ?? []); setRecs(rc.data ?? []); setFollowers(fr.count ?? 0); setFollowing(fg.count ?? 0);
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); supabase.rpc("is_admin").then(({ data }) => setIsAdmin(!!data)); }, []);
 
   async function saveProfile() {
     if (!p) return;
@@ -79,7 +80,12 @@ export default function ProfilePage() {
             <b>{r.quizzes?.title}</b><p className="text-xs" style={{ color: "var(--mute)" }}>Record : {r.best_pct}% · {r.attempts} tentative{r.attempts > 1 ? "s" : ""}</p>
           </Link>)) : <p className="py-6 text-center text-sm" style={{ color: "var(--mute)" }}>Joue un quiz pour établir ton premier record.</p>)}
       </div>
-      <button className="btn btn-ghost mt-8 w-full" onClick={logout}>Se déconnecter</button>
+      <div className="mt-6 flex flex-col gap-2">
+        <Link href="/u" className="btn btn-ghost">Trouver des joueurs</Link>
+        <Link href="/status/new" className="btn btn-ghost">Publier un statut</Link>
+        {isAdmin && <Link href="/admin" className="btn btn-ghost" style={{ borderColor: "var(--accent)" }}>Espace admin (sons)</Link>}
+      </div>
+      <button className="btn btn-ghost mt-3 w-full" onClick={logout}>Se déconnecter</button>
     </div>
   );
 }

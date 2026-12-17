@@ -15,5 +15,9 @@ npm install && npm run dev
 - Aucune clé secrète dans le frontend (seule la clé publique anon est utilisée).
 
 ## État
-Fait : auth, fil infini, jeu, création manuelle, likes, profil, records.
-À venir : défis, IA, messagerie, statuts, classements, notifications, commentaires UI.
+Fait : auth, fil infini avec première question jouable, jeu (réponse verrouillée + score serveur), création manuelle, génération IA (Edge Function `generate-quiz`, jusqu'à 20 questions), statuts type WhatsApp (texte, image, vidéo, lien, quiz ; visibilité vérifiée par RLS), espace admin des sons, likes, abonnements, profils, records.
+À venir : défis, messagerie et groupes, classements, notifications, commentaires (UI), signalement/blocage.
+
+## IA
+Secrets de l'Edge Function : `AI_API_KEY` (obligatoire), `AI_PROVIDER` (`gemini` par défaut ou `openai` pour une API compatible), `AI_MODEL`, `AI_BASE_URL`.
+Limites : 15 générations / 24 h / utilisateur, 20 questions max, 20 000 caractères de texte max.

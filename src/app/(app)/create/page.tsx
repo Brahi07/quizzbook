@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { CATEGORIES } from "@/lib/types";
 
@@ -15,9 +15,44 @@ export default function Create() {
   const [timed, setTimed] = useState(false);
   const [qs, setQs] = useState<QDraft[]>([blank()]);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [aiOpen, setAiOpen] = useState(true);
+  const [aiMode, setAiMode] = useState<"idea" | "text">("idea");
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiCount, setAiCount] = useState(10);
+  const [aiChoices, setAiChoices] = useState(4);
+  const [aiLang, setAiLang] = useState("français");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState("");
+  const [aiDone, setAiDone] = useState(false);
 
   const upd = (k: string, p: Partial<QDraft>) => setQs((a) => a.map((q) => (q.key === k ? { ...q, ...p } : q)));
   const move = (idx: number, d: number) => setQs((a) => { const b = [...a]; const j = idx + d; if (j < 0 || j >= b.length) return a; [b[idx], b[j]] = [b[j], b[idx]]; return b; });
+
+  async function generate() {
+    setAiMsg(""); setError("");
+    const text = aiPrompt.trim();
+    if (aiMode === "idea" && text.length < 3) return setAiMsg("Décris ton idée ou ton thème.");
+    if (aiMode === "text" && text.length < 80) return setAiMsg("Colle un texte plus long (80 caractères minimum).");
+    const hasContent = qs.some((q) => q.text.trim());
+    if (hasContent && !confirm("Les questions actuelles seront remplacées par celles de l'IA. Continuer ?")) return;
+    setAiBusy(true);
+    const { data, error } = await supabase.functions.invoke("generate-quiz", { body: { mode: aiMode, prompt: text, count: aiCount, choices: aiChoices, difficulty, language: aiLang } });
+    setAiBusy(false);
+    if (error) {
+      let m = "La génération a échoué. Réessaie.";
+      try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) m = j.error; } catch { /* corps illisible */ }
+      return setAiMsg(m);
+    }
+    const g = data as { title: string; description: string; category: string; difficulty: string; partial?: boolean;
+      questions: { text: string; answers: string[]; correct: number; explanation: string }[] };
+    if (!g?.questions?.length) return setAiMsg("Aucune question générée. Reformule ta demande.");
+    if (!title.trim()) setTitle(g.title);
+    if (!description.trim()) setDescription(g.description ?? "");
+    if (CATEGORIES.includes(g.category)) setCategory(g.category);
+    setQs(g.questions.map((q) => ({ key: crypto.randomUUID(), text: q.text, explanation: q.explanation ?? "", answers: q.answers, correct: q.correct })));
+    setAiDone(true);
+    setAiMsg(g.partial ? `${g.questions.length} question(s) générée(s) (moins que demandé). Vérifie-les puis publie.` : `${g.questions.length} questions générées. Vérifie-les avant de publier : rien n'est publié automatiquement.`);
+  }
 
   function validate(publish: boolean) {
     if (title.trim().length < 3) return "Le titre doit faire au moins 3 caractères.";
@@ -73,6 +108,29 @@ export default function Create() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-5 pb-8">
       <h1 className="mb-4 text-2xl font-black">Créer un quiz</h1>
+
+      <div className="mb-5 rounded-2xl p-4" style={{ background: "var(--card)", border: "1px solid var(--brand)" }}>
+        <button className="flex w-full items-center justify-between font-bold" onClick={() => setAiOpen(!aiOpen)}><span className="flex items-center gap-2"><Sparkles size={18} style={{ color: "var(--accent)" }} />Générer avec l&apos;IA</span><span className="text-xs" style={{ color: "var(--mute)" }}>{aiOpen ? "Masquer" : "Afficher"}</span></button>
+        {aiOpen && (
+          <div className="mt-3 flex flex-col gap-3">
+            <div className="flex gap-2">
+              {(["idea", "text"] as const).map((m) => <button key={m} onClick={() => setAiMode(m)} className="btn flex-1 !py-2 text-sm" style={{ background: aiMode === m ? "var(--brand)" : "var(--bg)" }}>{m === "idea" ? "Une idée / un thème" : "Coller un texte"}</button>)}
+            </div>
+            <textarea className="field" rows={aiMode === "text" ? 7 : 3} value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} maxLength={aiMode === "text" ? 20000 : 600}
+              placeholder={aiMode === "idea" ? "Ex. : les grandes inventions africaines, niveau moyen" : "Colle ici ton cours ou ton texte (20 000 caractères max)…"} />
+            {aiMode === "text" && <p className="-mt-2 text-right text-xs" style={{ color: "var(--mute)" }}>{aiPrompt.length} / 20000</p>}
+            <label className="text-sm">Nombre de questions : <b>{aiCount}</b>
+              <input type="range" min={1} max={20} value={aiCount} onChange={(e) => setAiCount(Number(e.target.value))} className="w-full" /></label>
+            <div className="flex gap-2">
+              <select className="field" value={aiChoices} onChange={(e) => setAiChoices(Number(e.target.value))} aria-label="Propositions par question">{[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} propositions</option>)}</select>
+              <select className="field" value={aiLang} onChange={(e) => setAiLang(e.target.value)} aria-label="Langue"><option>français</option><option>anglais</option><option>arabe</option></select>
+            </div>
+            <p className="text-xs" style={{ color: "var(--mute)" }}>Difficulté : « {difficulty} » (réglage ci-dessous).</p>
+            <button className="btn btn-brand" onClick={generate} disabled={aiBusy}>{aiBusy ? "Génération en cours… (jusqu'à 1 min)" : aiDone ? "Relancer la génération" : "Générer"}</button>
+            {aiMsg && <p className="text-sm" style={{ color: aiMsg.includes("générée") ? "var(--ok)" : "var(--accent)" }}>{aiMsg}</p>}
+          </div>
+        )}
+      </div>
       <div className="flex flex-col gap-3">
         <input className="field" placeholder="Titre du quiz" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
         <textarea className="field" placeholder="Description (facultatif)" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
@@ -99,6 +157,7 @@ export default function Create() {
               <div key={ai} className="mb-2 flex items-center gap-2">
                 <input type="radio" name={`c-${q.key}`} checked={q.correct === ai} onChange={() => upd(q.key, { correct: ai })} aria-label="Bonne réponse" />
                 <input className="field" placeholder={`Réponse ${ai + 1}`} value={a} onChange={(e) => upd(q.key, { answers: q.answers.map((x, k) => (k === ai ? e.target.value : x)) })} maxLength={200} />
+                {q.answers.length > 2 && <button className="p-1" aria-label="Retirer la proposition" onClick={() => upd(q.key, { answers: q.answers.filter((_, k) => k !== ai), correct: q.correct === ai ? 0 : q.correct > ai ? q.correct - 1 : q.correct })}><X size={16} /></button>}
               </div>
             ))}
             <button className="mb-2 text-sm underline" style={{ color: "var(--mute)" }} onClick={() => upd(q.key, { answers: [...q.answers, ""] })}>+ Ajouter une proposition</button>

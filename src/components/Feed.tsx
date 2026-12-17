@@ -1,65 +1,114 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Heart, Share2, Swords, Play } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Heart, Share2, Swords, Volume2, VolumeX } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { FeedQuiz } from "@/lib/types";
+import { isMuted, loadSounds, play, setMuted } from "@/lib/sounds";
+import StoriesRail from "@/components/StoriesRail";
 
 const PAGE = 8;
-const COLS = "id,title,description,category,difficulty,question_count,play_count,like_count,comment_count,published_at,creator_id,profiles:creator_id(username,avatar_url,qb_id)";
-const GRADS = ["from-violet-700 to-fuchsia-600", "from-indigo-700 to-sky-600", "from-rose-700 to-orange-500", "from-emerald-700 to-teal-500", "from-amber-600 to-red-600"];
+const COLS = "id,title,description,category,difficulty,question_count,play_count,like_count,comment_count,published_at,creator_id,profiles:creator_id(username,avatar_url,qb_id),quiz_questions(id,position,text,quiz_answers(id,position,text))";
+const GRADS = ["from-violet-800 to-fuchsia-700", "from-indigo-800 to-sky-700", "from-rose-800 to-orange-600", "from-emerald-800 to-teal-600", "from-amber-700 to-red-700"];
+
+type Card = FeedQuiz & { key: string };
+type Result = { picked: string; correct: string; ok: boolean };
 
 export default function Feed() {
-  const [items, setItems] = useState<FeedQuiz[]>([]);
+  const router = useRouter();
+  const [items, setItems] = useState<Card[]>([]);
   const [liked, setLiked] = useState<Set<string>>(new Set());
-  const [done, setDone] = useState(false);
+  const [results, setResults] = useState<Record<string, Result>>({});
+  const [busyCard, setBusyCard] = useState<string | null>(null);
+  const [cardError, setCardError] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [empty, setEmpty] = useState(false);
+  const [muted, setMutedState] = useState(false);
+  const loadingRef = useRef(false);
+  const doneRef = useRef(false);
+  const epoch = useRef(0);
   const cursor = useRef<string | null>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
+  const lastIdx = useRef(0);
+
+  useEffect(() => { loadSounds(); setMutedState(isMuted()); }, []);
 
   const load = useCallback(async () => {
-    if (loading || done) return;
-    setLoading(true); setError("");
-    let q = supabase.from("quizzes").select(COLS).eq("status", "published").order("published_at", { ascending: false }).limit(PAGE);
+    if (loadingRef.current) return;
+    loadingRef.current = true; setError("");
+    // Fil sans fin : quand on arrive au bout, on repart du début plutôt que d'afficher un écran de fin.
+    if (doneRef.current) { doneRef.current = false; cursor.current = null; epoch.current += 1; }
+    let q = supabase.from("quizzes").select(COLS).eq("status", "published").eq("quiz_questions.position", 1)
+      .order("published_at", { ascending: false }).limit(PAGE);
     if (cursor.current) q = q.lt("published_at", cursor.current);
     const { data, error } = await q.returns<FeedQuiz[]>();
     if (error) setError("Impossible de charger les quiz. Vérifie ta connexion.");
     else {
-      if (data.length < PAGE) setDone(true);
-      if (data.length) {
-        cursor.current = data[data.length - 1].published_at;
-        setItems((prev) => [...prev, ...data.filter((d) => !prev.some((p) => p.id === d.id))]);
-        const { data: l } = await supabase.from("likes").select("quiz_id").in("quiz_id", data.map((d) => d.id));
+      const rows = data.filter((d) => d.quiz_questions?.[0]?.quiz_answers?.length);
+      if (data.length < PAGE) doneRef.current = true;
+      if (data.length) cursor.current = data[data.length - 1].published_at;
+      if (!rows.length && !items.length && data.length === 0) setEmpty(true);
+      if (rows.length) {
+        const ep = epoch.current;
+        setItems((prev) => [...prev, ...rows.map((r) => ({ ...r, key: `${r.id}-${ep}` }))]);
+        const { data: l } = await supabase.from("likes").select("quiz_id").in("quiz_id", rows.map((d) => d.id));
         if (l) setLiked((s) => new Set([...s, ...l.map((x) => x.quiz_id)]));
       }
     }
-    setLoading(false);
-  }, [loading, done]);
+    loadingRef.current = false;
+  }, [items.length]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, []);
   useEffect(() => {
     const el = sentinel.current; if (!el) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && load(), { rootMargin: "100% 0px" });
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) load(); }, { rootMargin: "200% 0px" });
     io.observe(el); return () => io.disconnect();
   }, [load, items.length]);
+
+  function onScroll() {
+    const el = feedRef.current; if (!el) return;
+    const idx = Math.round(el.scrollTop / el.clientHeight);
+    if (idx !== lastIdx.current) { lastIdx.current = idx; play("scroll"); }
+  }
+
+  async function answer(card: Card, answerId: string) {
+    if (busyCard || results[card.key]) return;
+    const question = card.quiz_questions[0];
+    setBusyCard(card.key);
+    setCardError((e) => ({ ...e, [card.key]: "" }));
+    const { data: attempt, error: e1 } = await supabase.rpc("start_attempt", { p_quiz_id: card.id });
+    if (e1) { setCardError((e) => ({ ...e, [card.key]: e1.message })); setBusyCard(null); return; }
+    const { data, error: e2 } = await supabase.rpc("answer_question", { p_attempt_id: attempt, p_question_id: question.id, p_answer_id: answerId });
+    if (e2) { setCardError((e) => ({ ...e, [card.key]: e2.message })); setBusyCard(null); return; }
+    const r = data as { is_correct: boolean; correct_answer_id: string };
+    setResults((s) => ({ ...s, [card.key]: { picked: answerId, correct: r.correct_answer_id, ok: r.is_correct } }));
+    play(r.is_correct ? "correct" : "wrong");
+    setBusyCard(null);
+    setTimeout(() => router.push(`/quiz/${card.id}?attempt=${attempt}`), 1100);
+  }
 
   async function toggleLike(id: string) {
     const { data: { user } } = await supabase.auth.getUser(); if (!user) return;
     const has = liked.has(id);
+    if (!has) play("like");
     setLiked((s) => { const n = new Set(s); if (has) n.delete(id); else n.add(id); return n; });
     setItems((arr) => arr.map((q) => q.id === id ? { ...q, like_count: q.like_count + (has ? -1 : 1) } : q));
     const { error } = has ? await supabase.from("likes").delete().match({ quiz_id: id, user_id: user.id }) : await supabase.from("likes").insert({ quiz_id: id, user_id: user.id });
-    if (error) { setLiked((s) => { const n = new Set(s); if (has) n.add(id); else n.delete(id); return n; }); }
+    if (error) {
+      setLiked((s) => { const n = new Set(s); if (has) n.add(id); else n.delete(id); return n; });
+      setItems((arr) => arr.map((q) => q.id === id ? { ...q, like_count: q.like_count + (has ? 1 : -1) } : q));
+    }
   }
 
-  async function share(q: FeedQuiz) {
+  async function share(q: Card) {
     const url = `${location.origin}/quiz/${q.id}`;
-    try { if (navigator.share) await navigator.share({ title: q.title, text: "Relève le défi sur QuizzBook !", url }); else { await navigator.clipboard.writeText(url); alert("Lien copié !"); } } catch {}
+    try { if (navigator.share) await navigator.share({ title: q.title, text: "Relève le défi sur QuizzBook !", url }); else { await navigator.clipboard.writeText(url); alert("Lien copié !"); } } catch { /* partage annulé */ }
   }
 
-  if (!items.length && !loading && !error) return (
+  if (empty) return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center pop">
       <div className="text-5xl">🧠</div>
       <h2 className="text-xl font-bold">Aucun quiz pour l&apos;instant</h2>
@@ -69,35 +118,68 @@ export default function Feed() {
   );
 
   return (
-    <div className="feed min-h-0 flex-1">
-      {items.map((q, i) => (
-        <section key={q.id} className={`relative flex h-full flex-col justify-between bg-gradient-to-br p-5 ${GRADS[i % GRADS.length]}`}>
-          <div className="flex items-center gap-2 pt-2">
-            <div className="grid h-10 w-10 place-items-center rounded-full bg-black/30 font-bold">{(q.profiles?.username ?? "?")[0].toUpperCase()}</div>
-            <div><p className="font-semibold leading-tight">{q.profiles?.username ?? "Anonyme"}</p><p className="text-xs opacity-70">{q.profiles?.qb_id}</p></div>
-          </div>
-          <div className="pop">
-            <div className="mb-3 flex flex-wrap gap-2 text-xs font-semibold">
-              <span className="rounded-full bg-black/30 px-3 py-1">{q.category}</span>
-              <span className="rounded-full bg-black/30 px-3 py-1">{q.difficulty}</span>
-              <span className="rounded-full bg-black/30 px-3 py-1">{q.question_count} questions</span>
-            </div>
-            <h2 className="text-3xl font-black leading-tight">{q.title}</h2>
-            {q.description && <p className="mt-2 opacity-90">{q.description}</p>}
-            <p className="mt-3 text-sm opacity-80">{q.play_count} participation{q.play_count > 1 ? "s" : ""}</p>
-            <Link href={`/quiz/${q.id}`} className="btn mt-4 w-full bg-white text-black"><Play size={18} /> Commencer</Link>
-          </div>
-          <div className="absolute bottom-40 right-3 flex flex-col items-center gap-5">
-            <button onClick={() => toggleLike(q.id)} className="flex flex-col items-center text-xs" aria-label="J'aime">
-              <Heart size={32} fill={liked.has(q.id) ? "#fff" : "none"} /> {q.like_count}
-            </button>
-            <button onClick={() => share(q)} className="flex flex-col items-center text-xs" aria-label="Partager"><Share2 size={30} />Partager</button>
-            <Link href={`/defis?quiz=${q.id}`} className="flex flex-col items-center text-xs" aria-label="Défier"><Swords size={30} />Défier</Link>
-          </div>
-        </section>
-      ))}
-      <div ref={sentinel} className="grid h-full place-items-center text-sm" style={{ color: "var(--mute)" }}>
-        {error ? <button className="btn btn-ghost" onClick={load}>Réessayer</button> : done ? "Tu as tout vu 🎉" : "Chargement…"}
+    <div className="relative min-h-0 flex-1">
+      <div ref={feedRef} onScroll={onScroll} className="feed h-full">
+        {items.map((q, i) => {
+          const question = q.quiz_questions[0];
+          const res = results[q.key];
+          const answers = [...question.quiz_answers].sort((a, b) => a.position - b.position);
+          return (
+            <section key={q.key} className={`relative flex h-full flex-col bg-gradient-to-br px-5 pb-5 pt-28 ${GRADS[i % GRADS.length]}`}>
+              <Link href={`/u/${q.creator_id}`} className="mb-3 flex items-center gap-2">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-black/30 text-sm font-bold">{(q.profiles?.username ?? "?")[0].toUpperCase()}</span>
+                <span className="text-sm font-semibold">{q.profiles?.username ?? "Anonyme"}</span>
+              </Link>
+              <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.category}</span>
+                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.difficulty}</span>
+                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.question_count} questions</span>
+                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.play_count} participation{q.play_count > 1 ? "s" : ""}</span>
+              </div>
+              <p className="mt-2 text-xs opacity-80">{q.title}</p>
+
+              <div className="flex flex-1 flex-col justify-center gap-4 pr-12">
+                <p className="text-xs font-bold uppercase tracking-wider opacity-70">Question 1</p>
+                <h2 className="text-2xl font-black leading-snug">{question.text}</h2>
+                <div className="flex flex-col gap-2.5">
+                  {answers.map((a) => {
+                    let bg = "rgba(0,0,0,.32)"; let border = "rgba(255,255,255,.18)";
+                    if (res) {
+                      if (a.id === res.correct) { bg = "var(--ok)"; border = "var(--ok)"; }
+                      else if (a.id === res.picked) { bg = "var(--bad)"; border = "var(--bad)"; }
+                    }
+                    return (
+                      <button key={a.id} onClick={() => answer(q, a.id)} disabled={!!res || busyCard === q.key}
+                        className="rounded-2xl px-4 py-3.5 text-left font-semibold text-white transition active:scale-[.98] disabled:cursor-default"
+                        style={{ background: bg, border: `1px solid ${border}` }}>{a.text}</button>
+                    );
+                  })}
+                </div>
+                {cardError[q.key] && <p className="text-sm font-semibold" style={{ color: "#fecaca" }}>{cardError[q.key]}</p>}
+                {res && <p className="pop text-sm font-bold">{res.ok ? "✅ Bonne réponse ! On continue…" : "❌ Raté ! On continue…"}</p>}
+              </div>
+
+              <div className="absolute bottom-24 right-3 flex flex-col items-center gap-5">
+                <button onClick={() => toggleLike(q.id)} className="flex flex-col items-center text-xs" aria-label="J'aime">
+                  <Heart size={32} fill={liked.has(q.id) ? "#fff" : "none"} /> {q.like_count}
+                </button>
+                <button onClick={() => share(q)} className="flex flex-col items-center text-xs" aria-label="Partager"><Share2 size={30} />Partager</button>
+                <Link href={`/defis?quiz=${q.id}`} className="flex flex-col items-center text-xs" aria-label="Défier"><Swords size={30} />Défier</Link>
+              </div>
+            </section>
+          );
+        })}
+        <div ref={sentinel} className="h-px" />
+        {error && <div className="grid h-full place-items-center"><button className="btn btn-ghost" onClick={load}>Réessayer</button></div>}
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/60 to-transparent pb-4">
+        <div className="pointer-events-auto flex items-start gap-2 pr-3">
+          <div className="min-w-0 flex-1"><StoriesRail /></div>
+          <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); }} className="mt-3 rounded-full bg-black/40 p-2" aria-label={muted ? "Activer le son" : "Couper le son"}>
+            {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+          </button>
+        </div>
       </div>
     </div>
   );

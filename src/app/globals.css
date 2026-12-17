@@ -14,3 +14,4 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
 .pop { animation: pop .25s ease-out; }
 .feed { scroll-snap-type: y mandatory; overflow-y: auto; }
 .feed > * { scroll-snap-align: start; scroll-snap-stop: always; }
+@keyframes grow { from { width: 0 } to { width: 100% } }
