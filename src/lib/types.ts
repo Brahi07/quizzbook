@@ -6,6 +6,7 @@ export type FeedQuiz = {
   like_count: number; comment_count: number; published_at: string; creator_id: string;
   profiles: { username: string; avatar_url: string | null; qb_id: string } | null;
   quiz_questions: FeedQuestion[];
+  bg_image_path?: string | null;
 };
 export const CATEGORIES = ["Culture générale", "Afrique", "Histoire", "Géographie", "Sciences", "Sport", "Musique", "Cinéma", "Religion", "Business", "Technologie", "Divertissement"];
 
@@ -14,7 +15,7 @@ export type StatusVisibility = "public" | "followers" | "contacts" | "selected" 
 export type StatusRow = {
   id: string; user_id: string; kind: StatusKind; body: string | null; bg_color: string;
   media_path: string | null; link_url: string | null; quiz_id: string | null;
-  visibility: StatusVisibility; created_at: string;
+  visibility: StatusVisibility; created_at: string; expires_at?: string;
   profiles: { username: string; qb_id: string } | null;
   quizzes: { title: string } | null;
 };

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Pencil, Search, Settings } from "lucide-react";
 import { Avatar, Loading, PageHeader } from "@/components/ui";
+import { getUid } from "@/lib/session";
 import { supabase } from "@/lib/supabase/client";
 
 type Profile = { id: string; username: string; qb_id: string; bio: string | null };
@@ -19,7 +20,7 @@ export default function ProfilePage() {
   const [msg, setMsg] = useState("");
 
   async function load() {
-    const { data: { user } } = await supabase.auth.getUser(); if (!user) return;
+    const uid = await getUid(); if (!uid) return; const user = { id: uid };
     const [pr, qz, rc, fr, fg] = await Promise.all([
       supabase.from("profiles").select("id,username,qb_id,bio").eq("id", user.id).single<Profile>(),
       supabase.from("quizzes").select("id,title,status,play_count,like_count").eq("creator_id", user.id).order("created_at", { ascending: false }).returns<MyQuiz[]>(),

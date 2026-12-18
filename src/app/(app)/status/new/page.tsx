@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { getUid } from "@/lib/session";
+import { compressImage } from "@/lib/image";
 import { Image as ImageIcon, Link2, Type, HelpCircle, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { VISIBILITY_LABELS, type StatusKind, type StatusVisibility } from "@/lib/types";
@@ -56,19 +58,21 @@ export default function NewStatus() {
     if ((visibility === "selected") && !people.length) return setError("Sélectionne au moins une personne.");
 
     setBusy(true);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setBusy(false); return setError("Session expirée."); }
+    const uid = await getUid();
+    if (!uid) { setBusy(false); return setError("Session expirée."); }
 
     let media_path: string | null = null; let kind: StatusKind = tab;
     if (tab === "image" && file) {
       kind = file.type.startsWith("video/") ? "video" : "image";
-      const ext = (file.name.split(".").pop() || (kind === "video" ? "mp4" : "jpg")).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
-      media_path = `${user.id}/${crypto.randomUUID()}.${ext}`;
-      const { error: up } = await supabase.storage.from("statuses").upload(media_path, file, { contentType: file.type, upsert: false });
+      // Les photos sont réduites avant l'envoi (1280 px, JPEG) : elles s'ouvrent beaucoup plus vite chez les autres.
+      const toSend: Blob = kind === "image" ? await compressImage(file) : file;
+      const ext = toSend !== file ? "jpg" : (file.name.split(".").pop() || (kind === "video" ? "mp4" : "jpg")).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
+      media_path = `${uid}/${crypto.randomUUID()}.${ext}`;
+      const { error: up } = await supabase.storage.from("statuses").upload(media_path, toSend, { contentType: toSend.type || file.type, upsert: false, cacheControl: "31536000" });
       if (up) { setBusy(false); return setError(`Envoi impossible : ${up.message}`); }
     }
     const { data: st, error: e1 } = await supabase.from("statuses").insert({
-      user_id: user.id, kind, body: body.trim() || null, bg_color: color, media_path,
+      user_id: uid, kind, body: body.trim() || null, bg_color: color, media_path,
       link_url: tab === "link" ? link.trim() : null, quiz_id: tab === "quiz" ? quizId : null, visibility,
     }).select("id").single();
     if (e1 || !st) {

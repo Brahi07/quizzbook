@@ -2,17 +2,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Brain, Check, Heart, Search, Share2, Trophy, Volume2, VolumeX, X } from "lucide-react";
+import { Brain, Check, Heart, Search, Send, Share2, Trophy, Volume2, VolumeX, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { FeedQuiz } from "@/lib/types";
 import { isMuted, loadSounds, play, setMuted } from "@/lib/sounds";
+import { cacheGet, cacheSet } from "@/lib/cache";
+import { getUid } from "@/lib/session";
+import { preloadImage, publicBgUrl } from "@/lib/media";
 import StoriesRail from "@/components/StoriesRail";
 import InstallButton from "@/components/InstallButton";
+import ShareToChat from "@/components/ShareToChat";
 import { alertDialog } from "@/components/ui/Dialog";
 import { Avatar, EmptyState, Loading, Logo } from "@/components/ui";
 
 const PAGE = 8;
-const COLS = "id,title,description,category,difficulty,question_count,play_count,like_count,comment_count,published_at,creator_id,profiles:creator_id(username,avatar_url,qb_id),quiz_questions(id,position,text,quiz_answers(id,position,text))";
+const COLS = "id,title,description,category,difficulty,question_count,play_count,like_count,comment_count,published_at,creator_id,bg_image_path,profiles:creator_id(username,avatar_url,qb_id),quiz_questions(id,position,text,quiz_answers(id,position,text))";
 
 type Card = FeedQuiz & { key: string };
 type Result = { picked: string; correct: string; ok: boolean };
@@ -27,6 +31,7 @@ export default function Feed() {
   const [error, setError] = useState("");
   const [empty, setEmpty] = useState(false);
   const [muted, setMutedState] = useState(false);
+  const [sharing, setSharing] = useState<Card | null>(null);
   const loadingRef = useRef(false);
   const doneRef = useRef(false);
   const epoch = useRef(0);
@@ -34,46 +39,67 @@ export default function Feed() {
   const sentinel = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const lastIdx = useRef(0);
+  const itemsRef = useRef<Card[]>([]);
+  itemsRef.current = items;
 
   useEffect(() => { loadSounds(); setMutedState(isMuted()); }, []);
+
+  // Affichage instantané : on montre le dernier fil connu pendant que le réseau actualise.
+  useEffect(() => {
+    const cached = cacheGet<FeedQuiz[]>("feed:v2");
+    if (cached?.length && !itemsRef.current.length) {
+      setItems(cached.map((r) => ({ ...r, key: `${r.id}-c` })));
+      cached.slice(0, 3).forEach((r) => preloadImage(publicBgUrl(r.bg_image_path)));
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (loadingRef.current) return;
     loadingRef.current = true; setError("");
     // Fil sans fin : quand on arrive au bout, on repart du début plutôt que d'afficher un écran de fin.
     if (doneRef.current) { doneRef.current = false; cursor.current = null; epoch.current += 1; }
+    // Remplace le fil mis en cache au premier chargement ; ensuite (fil sans fin) on ajoute à la suite.
+    const first = !cursor.current && (itemsRef.current.length === 0 || itemsRef.current[0].key.endsWith("-c"));
     let q = supabase.from("quizzes").select(COLS).eq("status", "published").eq("quiz_questions.position", 1)
       .order("published_at", { ascending: false }).limit(PAGE);
     if (cursor.current) q = q.lt("published_at", cursor.current);
     const { data, error } = await q.returns<FeedQuiz[]>();
-    if (error) setError("Impossible de charger les quiz. Vérifie ta connexion.");
+    if (error) { if (!itemsRef.current.length) setError("Impossible de charger les quiz. Vérifie ta connexion."); }
     else {
       const rows = data.filter((d) => d.quiz_questions?.[0]?.quiz_answers?.length);
       if (data.length < PAGE) doneRef.current = true;
       if (data.length) cursor.current = data[data.length - 1].published_at;
-      if (!rows.length && !items.length && data.length === 0) setEmpty(true);
+      if (!rows.length && !itemsRef.current.length && data.length === 0) setEmpty(true);
       if (rows.length) {
         const ep = epoch.current;
-        setItems((prev) => [...prev, ...rows.map((r) => ({ ...r, key: `${r.id}-${ep}` }))]);
+        rows.forEach((r) => preloadImage(publicBgUrl(r.bg_image_path)));
+        if (first) { cacheSet("feed:v2", rows); setItems(rows.map((r) => ({ ...r, key: `${r.id}-${ep}` }))); }
+        else setItems((prev) => [...prev, ...rows.map((r) => ({ ...r, key: `${r.id}-${ep}` }))]);
         const { data: l } = await supabase.from("likes").select("quiz_id").in("quiz_id", rows.map((d) => d.id));
         if (l) setLiked((s) => new Set([...s, ...l.map((x) => x.quiz_id)]));
       }
     }
     loadingRef.current = false;
-  }, [items.length]);
+  }, []);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, []);
   useEffect(() => {
     const el = sentinel.current; if (!el) return;
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) load(); }, { rootMargin: "200% 0px" });
+    // On charge la page suivante bien avant d'arriver en bas, pour que le fil ne s'arrête jamais.
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) load(); }, { rootMargin: "300% 0px" });
     io.observe(el); return () => io.disconnect();
   }, [load, items.length]);
 
   function onScroll() {
     const el = feedRef.current; if (!el) return;
     const idx = Math.round(el.scrollTop / el.clientHeight);
-    if (idx !== lastIdx.current) { lastIdx.current = idx; play("scroll"); }
+    if (idx === lastIdx.current) return;
+    lastIdx.current = idx; play("scroll");
+    // Préparation des prochaines cartes : images de fond et page de jeu.
+    const arr = itemsRef.current;
+    for (let k = idx + 1; k <= idx + 3 && k < arr.length; k++) preloadImage(publicBgUrl(arr[k].bg_image_path));
+    if (arr[idx]) router.prefetch(`/quiz/${arr[idx].id}`);
   }
 
   async function answer(card: Card, answerId: string) {
@@ -81,24 +107,23 @@ export default function Feed() {
     const question = card.quiz_questions[0];
     setBusyCard(card.key);
     setCardError((e) => ({ ...e, [card.key]: "" }));
-    const { data: attempt, error: e1 } = await supabase.rpc("start_attempt", { p_quiz_id: card.id });
-    if (e1) { setCardError((e) => ({ ...e, [card.key]: e1.message })); setBusyCard(null); return; }
-    const { data, error: e2 } = await supabase.rpc("answer_question", { p_attempt_id: attempt, p_question_id: question.id, p_answer_id: answerId });
-    if (e2) { setCardError((e) => ({ ...e, [card.key]: e2.message })); setBusyCard(null); return; }
-    const r = data as { is_correct: boolean; correct_answer_id: string };
+    // Une seule requête : démarrage de la tentative + réponse verrouillée.
+    const { data, error } = await supabase.rpc("answer_first_question", { p_quiz: card.id, p_question: question.id, p_answer: answerId });
+    if (error) { setCardError((e) => ({ ...e, [card.key]: error.message })); setBusyCard(null); return; }
+    const r = data as { is_correct: boolean; correct_answer_id: string; attempt_id: string };
     setResults((s) => ({ ...s, [card.key]: { picked: answerId, correct: r.correct_answer_id, ok: r.is_correct } }));
     play(r.is_correct ? "correct" : "wrong");
     setBusyCard(null);
-    setTimeout(() => router.push(`/quiz/${card.id}?attempt=${attempt}`), 1100);
+    setTimeout(() => router.push(`/quiz/${card.id}?attempt=${r.attempt_id}`), 900);
   }
 
   async function toggleLike(id: string) {
-    const { data: { user } } = await supabase.auth.getUser(); if (!user) return;
+    const uid = await getUid(); if (!uid) return;
     const has = liked.has(id);
     if (!has) play("like");
     setLiked((s) => { const n = new Set(s); if (has) n.delete(id); else n.add(id); return n; });
     setItems((arr) => arr.map((q) => q.id === id ? { ...q, like_count: q.like_count + (has ? -1 : 1) } : q));
-    const { error } = has ? await supabase.from("likes").delete().match({ quiz_id: id, user_id: user.id }) : await supabase.from("likes").insert({ quiz_id: id, user_id: user.id });
+    const { error } = has ? await supabase.from("likes").delete().match({ quiz_id: id, user_id: uid }) : await supabase.from("likes").insert({ quiz_id: id, user_id: uid });
     if (error) {
       setLiked((s) => { const n = new Set(s); if (has) n.add(id); else n.delete(id); return n; });
       setItems((arr) => arr.map((q) => q.id === id ? { ...q, like_count: q.like_count + (has ? 1 : -1) } : q));
@@ -130,54 +155,70 @@ export default function Feed() {
       ) : (
         <div ref={feedRef} onScroll={onScroll} className="feed relative min-h-0 flex-1">
           {!items.length && !error && <div className="flex h-full"><Loading /></div>}
-          {items.map((q) => {
+          {items.map((q, idx) => {
             const question = q.quiz_questions[0];
             const res = results[q.key];
             const answers = [...question.quiz_answers].sort((a, b) => a.position - b.position);
             const isLiked = liked.has(q.id);
+            const bg = publicBgUrl(q.bg_image_path);
+            const mute = bg ? "rgba(255,255,255,.8)" : "var(--mute)";
             return (
-              <section key={q.key} className="flex min-h-full flex-col px-4 pt-3" style={{ borderBottom: "8px solid var(--card)" }}>
-                <Link href={`/u/${q.creator_id}`} className="flex items-center gap-2.5">
-                  <Avatar name={q.profiles?.username ?? "?"} url={q.profiles?.avatar_url} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold leading-tight">{q.profiles?.username ?? "Anonyme"}</span>
-                    <span className="block truncate text-xs" style={{ color: "var(--mute)" }}>{q.title}</span>
-                  </span>
-                </Link>
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  <span className="chip chip-brand">{q.category}</span>
-                  <span className="chip capitalize">{q.difficulty}</span>
-                  <span className="chip">{q.question_count} question{q.question_count > 1 ? "s" : ""}</span>
-                  <span className="chip">{q.play_count} participation{q.play_count > 1 ? "s" : ""}</span>
-                </div>
-
-                <div className="flex flex-1 flex-col justify-center gap-3 py-3">
-                  <h2 className="break-words text-[21px] font-extrabold leading-snug">{question.text}</h2>
-                  <div className="flex flex-col gap-2">
-                    {answers.map((a) => {
-                      const right = !!res && a.id === res.correct;
-                      const wrong = !!res && !right && a.id === res.picked;
-                      return (
-                        <button key={a.id} onClick={() => answer(q, a.id)} disabled={!!res || busyCard === q.key}
-                          className={`flex min-h-12 items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${wrong ? "shake" : ""}`}
-                          style={{ background: right ? "var(--ok-soft)" : wrong ? "var(--bad-soft)" : "var(--card)", border: `1.5px solid ${right ? "var(--ok)" : wrong ? "var(--bad)" : "var(--line)"}` }}>
-                          <span className="min-w-0 break-words">{a.text}</span>
-                          {right && <Check size={18} className="shrink-0" style={{ color: "var(--ok)" }} />}
-                          {wrong && <X size={18} className="shrink-0" style={{ color: "var(--bad)" }} />}
-                        </button>
-                      );
-                    })}
+              <section key={q.key} className="relative flex min-h-full flex-col overflow-hidden px-4 pt-3" style={{ borderBottom: "8px solid var(--card)", color: bg ? "#fff" : undefined }}>
+                {bg && (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={bg} alt="" className="absolute inset-0 h-full w-full object-cover" loading={idx < 3 ? "eager" : "lazy"} decoding="async" />
+                    <div className="absolute inset-0" style={{ background: "linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.65))" }} />
+                  </>
+                )}
+                <div className="relative flex min-h-0 flex-1 flex-col">
+                  <Link href={`/u/${q.creator_id}`} className="flex items-center gap-2.5">
+                    <Avatar name={q.profiles?.username ?? "?"} url={q.profiles?.avatar_url} />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold leading-tight">{q.profiles?.username ?? "Anonyme"}</span>
+                      <span className="block truncate text-xs" style={{ color: mute }}>{q.title}</span>
+                    </span>
+                  </Link>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    <span className="chip chip-brand">{q.category}</span>
+                    <span className="chip capitalize">{q.difficulty}</span>
+                    <span className="chip">{q.question_count} question{q.question_count > 1 ? "s" : ""}</span>
+                    <span className="chip">{q.play_count} participation{q.play_count > 1 ? "s" : ""}</span>
                   </div>
-                  {cardError[q.key] && <p className="text-sm font-semibold" style={{ color: "var(--bad)" }}>{cardError[q.key]}</p>}
-                  {res && <p className="pop text-sm font-bold" style={{ color: res.ok ? "var(--ok)" : "var(--bad)" }}>{res.ok ? "Bonne réponse ! On continue…" : "Raté ! On continue…"}</p>}
-                </div>
 
-                <div className="flex items-center gap-1 py-1.5" style={{ borderTop: "1px solid var(--line)" }}>
-                  <button onClick={() => toggleLike(q.id)} className="btn !px-2 text-sm" aria-label="J'aime" aria-pressed={isLiked} style={{ color: isLiked ? "var(--bad)" : "var(--ink)" }}>
-                    <Heart size={20} fill={isLiked ? "currentColor" : "none"} />{q.like_count}
-                  </button>
-                  <button onClick={() => share(q)} className="btn !px-2 text-sm"><Share2 size={20} />Partager</button>
-                  <Link href={`/defis?quiz=${q.id}`} className="btn ml-auto text-sm" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Trophy size={18} />Défier</Link>
+                  <div className="flex flex-1 flex-col justify-center gap-3 py-3">
+                    <h2 className="break-words text-[21px] font-extrabold leading-snug" style={bg ? { textShadow: "0 1px 8px rgba(0,0,0,.6)" } : undefined}>{question.text}</h2>
+                    <div className="flex flex-col gap-2">
+                      {answers.map((a) => {
+                        const right = !!res && a.id === res.correct;
+                        const wrong = !!res && !right && a.id === res.picked;
+                        return (
+                          <button key={a.id} onClick={() => answer(q, a.id)} disabled={!!res || busyCard === q.key}
+                            className={`flex min-h-12 items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${wrong ? "shake" : ""}`}
+                            style={{
+                              background: right ? "var(--ok-soft)" : wrong ? "var(--bad-soft)" : bg ? "rgba(255,255,255,.92)" : "var(--card)",
+                              color: bg || right || wrong ? "#172B3A" : undefined,
+                              border: `1.5px solid ${right ? "var(--ok)" : wrong ? "var(--bad)" : bg ? "transparent" : "var(--line)"}`,
+                            }}>
+                            <span className="min-w-0 break-words">{a.text}</span>
+                            {right && <Check size={18} className="shrink-0" style={{ color: "var(--ok)" }} />}
+                            {wrong && <X size={18} className="shrink-0" style={{ color: "var(--bad)" }} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {cardError[q.key] && <p className="rounded-lg px-2 py-1 text-sm font-semibold" style={{ color: "var(--bad)", background: bg ? "rgba(255,255,255,.92)" : undefined }}>{cardError[q.key]}</p>}
+                    {res && <p className="pop text-sm font-bold" style={{ color: bg ? "#fff" : res.ok ? "var(--ok)" : "var(--bad)" }}>{res.ok ? "Bonne réponse ! On continue…" : "Raté ! On continue…"}</p>}
+                  </div>
+
+                  <div className="flex items-center gap-1 py-1.5" style={{ borderTop: `1px solid ${bg ? "rgba(255,255,255,.3)" : "var(--line)"}` }}>
+                    <button onClick={() => toggleLike(q.id)} className="btn !px-2 text-sm" aria-label="J'aime" aria-pressed={isLiked} style={{ color: isLiked ? "var(--bad)" : "inherit" }}>
+                      <Heart size={20} fill={isLiked ? "currentColor" : "none"} />{q.like_count}
+                    </button>
+                    <button onClick={() => share(q)} className="btn !px-2 text-sm" aria-label="Partager"><Share2 size={20} /></button>
+                    <button onClick={() => setSharing(q)} className="btn !px-2 text-sm" aria-label="Envoyer dans un chat"><Send size={20} /></button>
+                    <Link href={`/defis/new?quiz=${q.id}`} className="btn ml-auto text-sm" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Trophy size={18} />Défier</Link>
+                  </div>
                 </div>
               </section>
             );
@@ -186,6 +227,7 @@ export default function Feed() {
           {error && <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"><p className="text-sm">{error}</p><button className="btn btn-ghost" onClick={load}>Réessayer</button></div>}
         </div>
       )}
+      {sharing && <ShareToChat kind="quiz" id={sharing.id} title={sharing.title} onClose={() => setSharing(null)} />}
     </div>
   );
 }

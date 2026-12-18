@@ -3,6 +3,7 @@ import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { UserX } from "lucide-react";
 import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
+import { getUid } from "@/lib/session";
 import { supabase } from "@/lib/supabase/client";
 
 type P = { id: string; username: string; qb_id: string; bio: string | null };
@@ -21,7 +22,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      const uid = await getUid(); const user = uid ? { id: uid } : null;
       setMe(user?.id ?? null);
       const [pr, qz, fr, fg, mine] = await Promise.all([
         supabase.from("profiles").select("id,username,qb_id,bio").eq("id", id).maybeSingle<P>(),

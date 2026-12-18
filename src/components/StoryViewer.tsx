@@ -5,10 +5,15 @@ import { Eye, ExternalLink, Play, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { StatusRow } from "@/lib/types";
 import { confirmDialog } from "@/components/ui/Dialog";
+import { peekSigned, preloadImage, preloadVideo, signMany } from "@/lib/media";
 
 export type Group = { userId: string; username: string; items: StatusRow[] };
 const EMOJIS = ["❤️", "😂", "😮", "👏", "🔥"];
-const DURATION = 5000;
+const IMAGE_MS = 10000;
+// Texte : le temps de lire (6 s minimum, 15 s maximum).
+const textMs = (s: StatusRow) => Math.min(15000, Math.max(6000, 4000 + (s.body?.length ?? 0) * 60));
+const durationOf = (s: StatusRow) => (s.kind === "image" ? IMAGE_MS : textMs(s));
+const needsMedia = (s: StatusRow) => s.kind === "image" || s.kind === "video";
 
 export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen }: {
   groups: Group[]; startGroup: number; meId: string; onClose: () => void; onSeen: (id: string) => void;
@@ -17,12 +22,16 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
   const [g, setG] = useState(startGroup);
   const [s, setS] = useState(0);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [viewers, setViewers] = useState<{ viewer_id: string; username: string }[]>([]);
   const [showViewers, setShowViewers] = useState(false);
   const [sent, setSent] = useState("");
-  const [vp, setVp] = useState(0);
   const [paused, setPaused] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const elapsed = useRef(0);
+  const press = useRef({ t: 0, x: 0 });
 
   const group = groups[g];
   const item = group?.items[s];
@@ -33,18 +42,23 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
     else if (g < groups.length - 1) { setG(g + 1); setS(0); }
     else onClose();
   }, [s, g, group, groups.length, onClose]);
-  const prev = () => {
+  const prev = useCallback(() => {
     if (s > 0) setS(s - 1);
     else if (g > 0) { setG(g - 1); setS(groups[g - 1].items.length - 1); }
-  };
+  }, [s, g, groups]);
+  const nextRef = useRef(next); nextRef.current = next;
 
-  // Chargement du média (URL signée : la lecture est autorisée par la règle de visibilité côté serveur)
+  // Changement de statut : on repart de zéro, et le chrono ne démarre QUE quand le média est affiché.
   useEffect(() => {
-    setMediaUrl(null); setVp(0); setShowViewers(false); setSent("");
     if (!item) return;
+    elapsed.current = 0; setFailed(false); setShowViewers(false); setSent("");
+    if (bar.current) bar.current.style.width = "0%";
+    const cached = item.media_path ? peekSigned("statuses", item.media_path) : null;
+    setMediaUrl(cached);
+    setReady(!needsMedia(item));
     let alive = true;
-    if (item.media_path) {
-      supabase.storage.from("statuses").createSignedUrl(item.media_path, 3600).then(({ data }) => { if (alive) setMediaUrl(data?.signedUrl ?? null); });
+    if (item.media_path && !cached) {
+      signMany("statuses", [item.media_path]).then((m) => { if (alive) { const u = m[item.media_path!]; if (u) setMediaUrl(u); else { setFailed(true); setReady(true); } } });
     }
     if (item.user_id !== meId) {
       supabase.from("status_views").insert({ status_id: item.id, viewer_id: meId }).then(() => onSeen(item.id));
@@ -52,15 +66,36 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
       supabase.from("status_views").select("viewer_id,profiles:viewer_id(username)").eq("status_id", item.id)
         .then(({ data }) => { if (alive) setViewers((data ?? []).map((v) => ({ viewer_id: v.viewer_id, username: (v.profiles as unknown as { username: string } | null)?.username ?? "?" }))); });
     }
+    // Les 3 statuts suivants sont téléchargés pendant que celui-ci s'affiche.
+    const upcoming: StatusRow[] = [];
+    let gi = g, si = s + 1;
+    while (upcoming.length < 3 && gi < groups.length) {
+      if (si < groups[gi].items.length) upcoming.push(groups[gi].items[si++]); else { gi++; si = 0; }
+    }
+    const paths = upcoming.filter((u) => u.media_path && needsMedia(u));
+    if (paths.length) signMany("statuses", paths.map((u) => u.media_path!)).then((m) => paths.forEach((u) => { if (u.kind === "image") preloadImage(m[u.media_path!]); else preloadVideo(m[u.media_path!]); }));
     return () => { alive = false; };
-  }, [item, meId, onSeen]);
+  }, [item, meId, onSeen, g, s, groups]);
 
-  // Avance automatique (les vidéos avancent à leur fin)
+  // Chrono des images, textes et liens : avance seulement quand le contenu est prêt et que personne n'appuie dessus.
   useEffect(() => {
-    if (!item || item.kind === "video" || showViewers || paused) return;
-    timer.current = setTimeout(next, DURATION);
-    return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [item, next, showViewers, paused]);
+    if (!item || item.kind === "video" || !ready || paused || showViewers) return;
+    const total = durationOf(item);
+    let raf = 0; let last = performance.now();
+    const tick = (now: number) => {
+      elapsed.current += now - last; last = now;
+      if (bar.current) bar.current.style.width = `${Math.min(100, (elapsed.current / total) * 100)}%`;
+      if (elapsed.current >= total) nextRef.current(); else raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [item, ready, paused, showViewers]);
+
+  // Vidéo : pause quand on maintient le doigt.
+  useEffect(() => {
+    const v = video.current; if (!v) return;
+    if (paused || showViewers) v.pause(); else v.play().catch(() => {});
+  }, [paused, showViewers, mediaUrl]);
 
   async function react(emoji: string) {
     if (!item) return;
@@ -79,8 +114,18 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
     onClose();
   }
 
+  // Appui long = pause ; appui court = précédent (tiers gauche) ou suivant.
+  const down = (e: React.PointerEvent) => { press.current = { t: Date.now(), x: e.clientX }; setPaused(true); };
+  const up = (e: React.PointerEvent) => {
+    setPaused(false);
+    if (Date.now() - press.current.t > 250) return;
+    const w = e.currentTarget.getBoundingClientRect();
+    if (e.clientX - w.left < w.width / 3) prev(); else next();
+  };
+
   if (!item) return null;
   const domain = item.link_url ? (() => { try { return new URL(item.link_url).hostname; } catch { return item.link_url; } })() : "";
+  const loadingMedia = needsMedia(item) && !ready && !failed;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-label={`Statut de ${group.username}`}>
@@ -88,9 +133,7 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
         <div className="flex gap-1">
           {group.items.map((it, i) => (
             <div key={it.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/30">
-              {i < s ? <div className="h-full w-full bg-white" />
-                : i === s ? (it.kind === "video" ? <div className="h-full bg-white" style={{ width: `${vp}%` }} />
-                  : <div key={it.id} className="h-full bg-white" style={{ animation: `grow ${DURATION}ms linear forwards`, animationPlayState: showViewers || paused ? "paused" : "running" }} />) : null}
+              {i < s ? <div className="h-full w-full bg-white" /> : i === s ? <div ref={bar} className="h-full bg-white" style={{ width: "0%" }} /> : null}
             </div>
           ))}
         </div>
@@ -105,14 +148,19 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
 
       <div className="relative flex-1" style={{ background: item.kind === "text" || item.kind === "link" || item.kind === "quiz" ? item.bg_color : "#000" }}>
         {item.kind === "text" && <div className="grid h-full place-items-center p-8"><p className="whitespace-pre-wrap break-words text-center text-3xl font-bold">{item.body}</p></div>}
-        {item.kind === "image" && (mediaUrl
+        {item.kind === "image" && mediaUrl && (
           // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={mediaUrl} alt={item.body ?? "Statut"} className="h-full w-full object-contain" />
-          : <div className="grid h-full place-items-center text-sm opacity-70">Chargement…</div>)}
-        {item.kind === "video" && (mediaUrl
-          ? <video key={mediaUrl} src={mediaUrl} autoPlay playsInline className="h-full w-full object-contain"
-              onTimeUpdate={(e) => setVp((e.currentTarget.currentTime / (e.currentTarget.duration || 1)) * 100)} onEnded={next} />
-          : <div className="grid h-full place-items-center text-sm opacity-70">Chargement…</div>)}
+          <img key={item.id} src={mediaUrl} alt={item.body ?? "Statut"} className="h-full w-full object-contain" decoding="async"
+            onLoad={() => setReady(true)} onError={() => { setFailed(true); setReady(true); }} />
+        )}
+        {item.kind === "video" && mediaUrl && (
+          <video key={item.id} ref={video} src={mediaUrl} autoPlay playsInline preload="auto" className="h-full w-full object-contain"
+            onLoadedData={() => setReady(true)} onPlaying={() => setReady(true)} onError={() => { setFailed(true); setReady(true); }}
+            onTimeUpdate={(e) => { if (bar.current) bar.current.style.width = `${(e.currentTarget.currentTime / (e.currentTarget.duration || 1)) * 100}%`; }}
+            onEnded={next} />
+        )}
+        {loadingMedia && <div className="pointer-events-none absolute inset-0 grid place-items-center"><span className="h-9 w-9 animate-spin rounded-full border-[3px] border-white/30 border-t-white" /></div>}
+        {failed && <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm opacity-80">Ce média n&apos;a pas pu être chargé. Touche l&apos;écran pour passer au suivant.</div>}
         {item.kind === "link" && (
           <div className="grid h-full place-items-center p-8"><div className="flex w-full max-w-sm flex-col gap-3 text-center">
             {item.body && <p className="whitespace-pre-wrap break-words text-2xl font-bold">{item.body}</p>}
@@ -128,11 +176,10 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
           </div></div>
         )}
         {(item.kind === "image" || item.kind === "video") && item.body && (
-          <p className="absolute inset-x-0 bottom-24 px-6 text-center text-lg font-semibold" style={{ textShadow: "0 1px 6px #000" }}>{item.body}</p>
+          <p className="pointer-events-none absolute inset-x-0 bottom-24 px-6 text-center text-lg font-semibold" style={{ textShadow: "0 1px 6px #000" }}>{item.body}</p>
         )}
-        {/* zones de tap : gauche = précédent, droite = suivant (au-dessus du média, sous les boutons) */}
-        <button className="absolute inset-y-24 left-0 w-1/3" onClick={prev} aria-label="Précédent" />
-        <button className="absolute inset-y-24 right-0 w-2/3" onClick={next} aria-label="Suivant" />
+        {/* Zone de toucher : appui court = naviguer, appui long = mettre en pause (au-dessus du média, sous les boutons) */}
+        <div className="absolute inset-y-24 inset-x-0 touch-none select-none" onPointerDown={down} onPointerUp={up} onPointerCancel={() => setPaused(false)} onPointerLeave={() => setPaused(false)} />
       </div>
 
       <div className="absolute inset-x-0 bottom-0 z-20 p-3 pb-[max(12px,env(safe-area-inset-bottom))]" style={{ background: "linear-gradient(transparent, #000b)" }}>

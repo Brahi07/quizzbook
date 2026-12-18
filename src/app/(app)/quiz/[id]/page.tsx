@@ -1,21 +1,23 @@
 "use client";
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, RotateCcw, Share2, Trophy, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, RotateCcw, Send, Share2, Trophy, X } from "lucide-react";
 import { alertDialog } from "@/components/ui/Dialog";
 import { Loading } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 import { loadSounds, play } from "@/lib/sounds";
+import { publicBgUrl } from "@/lib/media";
+import ShareToChat from "@/components/ShareToChat";
 
 type Q = { id: string; position: number; text: string; quiz_answers: { id: string; position: number; text: string }[] };
 type Review = { question_id: string; position: number; text: string; explanation: string | null; correct_answer_id: string; given_answer_id: string | null; is_correct: boolean };
-type Result = { score: number; total: number; pct: number; wrong: number; duration_ms: number; new_record: boolean; review: Review[] };
+type Result = { score: number; total: number; pct: number; wrong: number; duration_ms: number; new_record: boolean; review: Review[]; challenge_id?: string | null };
 type Locked = { answer_id: string; is_correct: boolean; correct_answer_id?: string };
 
-export default function Play({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ attempt?: string }> }) {
+export default function Play({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ attempt?: string; challenge?: string }> }) {
   const { id } = use(params);
-  const { attempt: attemptParam } = use(searchParams);
-  const [title, setTitle] = useState(""); const [qs, setQs] = useState<Q[]>([]);
+  const { attempt: attemptParam, challenge: challengeParam } = use(searchParams);
+  const [title, setTitle] = useState(""); const [bg, setBg] = useState<string | null>(null); const [sending, setSending] = useState(false); const [qs, setQs] = useState<Q[]>([]);
   const [i, setI] = useState(0);
   const [locked, setLocked] = useState<Record<string, Locked>>({});
   const [attempt, setAttempt] = useState<string | null>(null);
@@ -27,9 +29,9 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
 
   async function init() {
     setError(""); setResult(null); setI(0); setLocked({}); finishing.current = false;
-    const { data: quiz, error: e1 } = await supabase.from("quizzes").select("title").eq("id", id).single();
+    const { data: quiz, error: e1 } = await supabase.from("quizzes").select("title,bg_image_path").eq("id", id).single();
     if (e1 || !quiz) return setError("Quiz introuvable.");
-    setTitle(quiz.title);
+    setTitle(quiz.title); setBg(publicBgUrl(quiz.bg_image_path));
     const { data, error: e2 } = await supabase.from("quiz_questions").select("id,position,text,quiz_answers(id,position,text)").eq("quiz_id", id).order("position").returns<Q[]>();
     if (e2 || !data) return setError("Impossible de charger les questions.");
     const questions = data.map((q) => ({ ...q, quiz_answers: [...q.quiz_answers].sort((a, b) => a.position - b.position) }));
@@ -47,7 +49,10 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
       }
     }
     if (!aid) {
-      const { data: started, error: e3 } = await supabase.rpc("start_attempt", { p_quiz_id: id });
+      // Un quiz joué dans un défi démarre une tentative de défi : elle alimente le classement, jamais le record personnel.
+      const { data: started, error: e3 } = challengeParam
+        ? await supabase.rpc("start_challenge_attempt", { p_challenge: challengeParam })
+        : await supabase.rpc("start_attempt", { p_quiz_id: id });
       if (e3) return setError(e3.message);
       aid = started as string; prior = {};
     }
@@ -104,7 +109,13 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
           <p className="mt-2 text-5xl font-extrabold" style={{ color: "var(--brand-ink)" }}>{result.pct}%</p>
           <p className="mt-2 text-sm"><b style={{ color: "var(--ok)" }}>{result.score} bonnes</b> · <b style={{ color: "var(--bad)" }}>{result.wrong} mauvaises</b> · {mm}:{String(ss).padStart(2, "0")}</p>
           {result.new_record && <p className="chip chip-brand mt-3 gap-1.5 !text-sm"><Trophy size={15} />Nouveau record personnel !</p>}
-          <div className="mt-5 flex gap-2"><button className="btn btn-brand flex-1" onClick={() => { paramUsed.current = true; init(); }}><RotateCcw size={18} />Rejouer</button><button className="btn btn-ghost flex-1" style={{ background: "var(--bg)" }} onClick={share}><Share2 size={18} />Partager</button></div>
+          {result.challenge_id && <Link href={`/defis/${result.challenge_id}`} className="btn btn-brand mt-5 w-full"><Trophy size={18} />Voir le classement du défi</Link>}
+          <div className="mt-3 flex gap-2">
+            {!result.challenge_id && <button className="btn btn-brand flex-1" onClick={() => { paramUsed.current = true; init(); }}><RotateCcw size={18} />Rejouer</button>}
+            <button className="btn btn-ghost flex-1" style={{ background: "var(--bg)" }} onClick={share}><Share2 size={18} />Partager</button>
+            <button className="btn btn-ghost" style={{ background: "var(--bg)" }} onClick={() => setSending(true)} aria-label="Envoyer dans un chat"><Send size={18} /></button>
+          </div>
+          {sending && <ShareToChat kind={result.challenge_id ? "challenge" : "quiz"} id={result.challenge_id ?? id} title={title} onClose={() => setSending(false)} />}
         </div>
         <h3 className="mb-2 mt-6 font-bold">Correction</h3>
         <div className="flex flex-col gap-2 pb-4">
@@ -121,24 +132,31 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
             );
           })}
         </div>
-        <Link href="/" className="btn btn-ghost w-full">Retour au fil</Link>
+        <Link href={result.challenge_id ? `/defis/${result.challenge_id}` : "/"} className="btn btn-ghost w-full">{result.challenge_id ? "Retour au défi" : "Retour au fil"}</Link>
       </div>
     );
   }
 
   const lk = locked[q.id];
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-4 pb-3"
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-3" style={bg ? { color: "#fff" } : undefined}
       onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
       onTouchEnd={(e) => { const dx = e.changedTouches[0].clientX - touch.current; if (dx < -60) next(); else if (dx > 60) prev(); }}>
-      <div className="flex h-14 shrink-0 items-center gap-2">
-        <Link href="/" aria-label="Quitter" className="icon-btn -ml-2"><X size={22} /></Link>
+      {bg && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={bg} alt="" className="absolute inset-0 h-full w-full object-cover" decoding="async" />
+          <div className="absolute inset-0" style={{ background: "linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.7))" }} />
+        </>
+      )}
+      <div className="relative flex h-14 shrink-0 items-center gap-2">
+        <Link href={challengeParam ? `/defis/${challengeParam}` : "/"} aria-label="Quitter" className="icon-btn -ml-2"><X size={22} /></Link>
         <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: "var(--line)" }}><div className="h-full rounded-full transition-all" style={{ width: `${(Object.keys(locked).length / qs.length) * 100}%`, background: "var(--brand)" }} /></div>
         <span className="pl-1 text-sm font-semibold tabular-nums">{i + 1} / {qs.length}</span>
       </div>
-      <div key={q.id} className="pop flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div key={q.id} className="pop relative flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="my-auto flex flex-col gap-5 py-2">
-          <h2 className="break-words text-center text-[22px] font-extrabold leading-snug">{q.text}</h2>
+          <h2 className="break-words text-center text-[22px] font-extrabold leading-snug" style={bg ? { textShadow: "0 1px 8px rgba(0,0,0,.6)" } : undefined}>{q.text}</h2>
           <div className="flex flex-col gap-2.5">
             {q.quiz_answers.map((a) => {
               const picked = lk?.answer_id === a.id;
@@ -147,7 +165,7 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
               return (
                 <button key={a.id} onClick={() => choose(a.id)} disabled={!!lk || busy}
                   className={`flex min-h-[52px] items-center justify-between gap-2 rounded-xl px-4 py-3 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${isWrong ? "shake" : ""}`}
-                  style={{ background: isRight ? "var(--ok-soft)" : isWrong ? "var(--bad-soft)" : "var(--card)", border: `1.5px solid ${isRight ? "var(--ok)" : isWrong ? "var(--bad)" : "var(--line)"}`, opacity: lk && !isRight && !picked ? 0.55 : 1 }}>
+                  style={{ background: isRight ? "var(--ok-soft)" : isWrong ? "var(--bad-soft)" : bg ? "rgba(255,255,255,.92)" : "var(--card)", color: bg || isRight || isWrong ? "#172B3A" : undefined, border: `1.5px solid ${isRight ? "var(--ok)" : isWrong ? "var(--bad)" : bg ? "transparent" : "var(--line)"}`, opacity: lk && !isRight && !picked ? 0.55 : 1 }}>
                   <span className="min-w-0 break-words">{a.text}</span>
                   {isRight && <Check size={19} className="shrink-0" style={{ color: "var(--ok)" }} />}
                   {isWrong && <X size={19} className="shrink-0" style={{ color: "var(--bad)" }} />}
@@ -157,9 +175,9 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
           </div>
         </div>
       </div>
-      <div className="flex shrink-0 items-center justify-between gap-3 pt-3">
+      <div className="relative flex shrink-0 items-center justify-between gap-3 pt-3">
         <button className="btn btn-ghost" onClick={prev} disabled={i === 0} aria-label="Précédente"><ArrowLeft size={18} /></button>
-        <p className="text-xs" style={{ color: "var(--mute)" }}>Balaie vers la gauche →</p>
+        <p className="text-xs" style={{ color: bg ? "rgba(255,255,255,.8)" : "var(--mute)" }}>Balaie vers la gauche →</p>
         {answeredAll && last ? <button className="btn btn-brand" onClick={finish} disabled={busy}>{busy ? "…" : "Terminer"}</button>
           : <button className="btn btn-brand" onClick={next} disabled={!lk || last} aria-label="Suivante"><ArrowRight size={18} /></button>}
       </div>

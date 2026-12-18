@@ -1,11 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ImagePlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { CATEGORIES } from "@/lib/types";
 import { confirmDialog } from "@/components/ui/Dialog";
 import { PageHeader } from "@/components/ui";
+import { getUid } from "@/lib/session";
+import { compressImage } from "@/lib/image";
 
 type QDraft = { key: string; text: string; explanation: string; answers: string[]; correct: number };
 const blank = (): QDraft => ({ key: crypto.randomUUID(), text: "", explanation: "", answers: ["", "", "", ""], correct: 0 });
@@ -15,6 +17,8 @@ export default function Create() {
   const [title, setTitle] = useState(""); const [description, setDescription] = useState("");
   const [category, setCategory] = useState(CATEGORIES[0]); const [difficulty, setDifficulty] = useState("moyen");
   const [timed, setTimed] = useState(false);
+  const [bgFile, setBgFile] = useState<File | null>(null);
+  const [bgPreview, setBgPreview] = useState<string | null>(null);
   const [qs, setQs] = useState<QDraft[]>([blank()]);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const [aiOpen, setAiOpen] = useState(true);
@@ -26,6 +30,19 @@ export default function Create() {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
   const [aiDone, setAiDone] = useState(false);
+
+  useEffect(() => {
+    if (!bgFile) { setBgPreview(null); return; }
+    const u = URL.createObjectURL(bgFile); setBgPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [bgFile]);
+
+  function pickBg(f: File | null) {
+    if (!f) return setBgFile(null);
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return setError("Fond d'image : formats acceptés JPEG, PNG ou WebP.");
+    if (f.size > 25 * 1024 * 1024) return setError("Cette image est trop lourde (25 Mo maximum).");
+    setError(""); setBgFile(f);
+  }
 
   const upd = (k: string, p: Partial<QDraft>) => setQs((a) => a.map((q) => (q.key === k ? { ...q, ...p } : q)));
   const move = (idx: number, d: number) => setQs((a) => { const b = [...a]; const j = idx + d; if (j < 0 || j >= b.length) return a; [b[idx], b[j]] = [b[j], b[idx]]; return b; });
@@ -79,13 +96,26 @@ export default function Create() {
   async function save(publish: boolean) {
     const v = validate(publish); if (v) return setError(v);
     setBusy(true); setError("");
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setBusy(false); return setError("Session expirée."); }
+    const uid = await getUid();
+    if (!uid) { setBusy(false); return setError("Session expirée."); }
     const quizId = crypto.randomUUID();
-    const fail = async (msg: string) => { await supabase.from("quizzes").delete().eq("id", quizId); setError(msg); setBusy(false); };
+    let bgPath: string | null = null;
+    if (bgFile) {
+      // Image réduite avant l'envoi (1280 px) : chargement rapide dans le fil.
+      const blob = await compressImage(bgFile);
+      const ext = blob.type === "image/jpeg" ? "jpg" : blob.type === "image/png" ? "png" : "webp";
+      bgPath = `${uid}/${quizId}.${ext}`;
+      const { error: up } = await supabase.storage.from("quiz-backgrounds").upload(bgPath, blob, { contentType: blob.type, upsert: false, cacheControl: "31536000" });
+      if (up) { setBusy(false); return setError(`Envoi de l'image impossible : ${up.message}`); }
+    }
+    const fail = async (msg: string) => {
+      await supabase.from("quizzes").delete().eq("id", quizId);
+      if (bgPath) await supabase.storage.from("quiz-backgrounds").remove([bgPath]);
+      setError(msg); setBusy(false);
+    };
 
-    const { error: e1 } = await supabase.from("quizzes").insert({ id: quizId, creator_id: user.id, title: title.trim(), description: description.trim() || null, category, difficulty, timed });
-    if (e1) { setBusy(false); return setError(e1.message); }
+    const { error: e1 } = await supabase.from("quizzes").insert({ id: quizId, creator_id: uid, title: title.trim(), description: description.trim() || null, category, difficulty, timed, bg_image_path: bgPath });
+    if (e1) return fail(e1.message);
 
     const valid = qs.filter((q) => q.text.trim());
     const qRows = valid.map((q, i) => ({ id: q.key, quiz_id: quizId, position: i + 1, text: q.text.trim(), explanation: q.explanation.trim() || null }));
@@ -148,6 +178,22 @@ export default function Create() {
           </div>
         <div className="seg" role="group" aria-label="Difficulté">{["facile", "moyen", "difficile"].map((d) => <button key={d} type="button" aria-pressed={difficulty === d} onClick={() => setDifficulty(d)}>{d}</button>)}</div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#08C9D2]" checked={timed} onChange={(e) => setTimed(e.target.checked)} /> Mode chronométré</label>
+        <div>
+          <p className="mb-1 text-sm font-semibold">Image d&apos;arrière-plan (facultatif)</p>
+          {bgPreview ? (
+            <div className="relative h-44 overflow-hidden rounded-xl">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={bgPreview} alt="Aperçu du fond" className="h-full w-full object-cover" />
+              <div className="absolute inset-0 grid place-items-center p-4 text-center text-lg font-extrabold text-white" style={{ background: "linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.65))" }}>{title.trim() || "Aperçu de la question"}</div>
+              <button type="button" className="icon-btn absolute right-2 top-2 bg-black/60 text-white" onClick={() => setBgFile(null)} aria-label="Retirer l'image"><X size={18} /></button>
+            </div>
+          ) : (
+            <label className="grid min-h-24 cursor-pointer place-items-center rounded-xl border-2 border-dashed p-4 text-center text-sm" style={{ borderColor: "var(--line)", background: "var(--card)", color: "var(--mute)" }}>
+              <span className="flex items-center gap-2"><ImagePlus size={20} />Ajouter une image de fond</span>
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { pickBg(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+            </label>
+          )}
+        </div>
       </div>
 
       <div className="mt-6 flex flex-col gap-4">
