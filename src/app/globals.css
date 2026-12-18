@@ -2,16 +2,55 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { --bg:#0e0b1a; --card:#1a1530; --line:#2d2650; --ink:#f4f1ff; --mute:#9d95c4; --brand:#8b5cf6; --accent:#fbbf24; --ok:#34d399; --bad:#f87171; }
-html, body { background: var(--bg); color: var(--ink); }
+/* ===== Design QuizzBook : clair par défaut, sombre au choix ou selon le téléphone ===== */
+:root {
+  color-scheme: light;
+  --bg:#FFFFFF; --card:#F1F5F7; --line:#E2E8EC; --ink:#172B3A; --mute:#5B6B80;
+  --brand:#08C9D2; --on-brand:#0B2530; --brand-ink:#05767C; --brand-soft:#E0F7F8;
+  --accent:#05767C; --ok:#127A4B; --ok-soft:#E3F5EC; --bad:#C62F36; --bad-soft:#FCEBEC;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#0C151D; --card:#16232E; --line:#263643; --ink:#F4F8FA; --mute:#9FB0BF;
+  --brand-ink:#3BDCE3; --brand-soft:#10343C;
+  --accent:#3BDCE3; --ok:#4ADE9A; --ok-soft:#10362A; --bad:#FF7B81; --bad-soft:#3B1D22;
+}
+
+html, body { background: var(--bg); color: var(--ink); overflow-x: hidden; }
 body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
-.btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 font-semibold transition active:scale-95 disabled:opacity-50; }
-.btn-brand { background: var(--brand); color: white; }
-.btn-ghost { background: var(--card); border: 1px solid var(--line); }
-.field { @apply w-full rounded-xl px-4 py-3 outline-none; background: var(--card); border: 1px solid var(--line); }
-.field:focus { border-color: var(--brand); }
-@keyframes pop { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
-.pop { animation: pop .25s ease-out; }
-.feed { scroll-snap-type: y mandatory; overflow-y: auto; }
+:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+
+@layer components {
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-[15px] font-semibold transition active:scale-[.97] disabled:opacity-50; }
+  .btn-brand { background: var(--brand); color: var(--on-brand); }
+  .btn-ghost { background: var(--card); border: 1px solid var(--line); }
+  .btn-danger { border: 1px solid var(--bad); color: var(--bad); }
+  .btn-bad { background: var(--bad); color: var(--bg); }
+  .icon-btn { @apply grid h-10 w-10 shrink-0 place-items-center rounded-full transition active:scale-95 disabled:opacity-40; }
+  .field { @apply w-full min-w-0 rounded-xl px-3.5 py-2.5 text-base outline-none; background: var(--card); border: 1px solid var(--line); }
+  .field:focus { border-color: var(--brand-ink); }
+  .field::placeholder { color: var(--mute); }
+  .card { @apply rounded-xl p-4; background: var(--card); border: 1px solid var(--line); }
+  .chip { @apply inline-flex items-center rounded-md px-2 py-1 text-xs font-medium; background: var(--card); color: var(--mute); }
+  .chip-brand { background: var(--brand-soft); color: var(--brand-ink); }
+  .tabs { @apply flex; border-bottom: 1px solid var(--line); }
+  .tab { @apply -mb-px flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-sm font-semibold; border-bottom: 2px solid transparent; color: var(--mute); }
+  .tab[aria-selected="true"] { border-bottom-color: var(--brand); color: var(--ink); }
+  .seg { @apply flex gap-1 rounded-xl p-1; background: var(--card); border: 1px solid var(--line); }
+  .seg > button { @apply min-h-9 flex-1 rounded-lg px-2 text-sm font-semibold capitalize; color: var(--mute); }
+  .seg > button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
+}
+
+/* La carte d'IA vit dans une surface : ses champs reprennent le fond de page. */
+.card .field, .card .seg { background: var(--bg); }
+
+@keyframes pop { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+.pop { animation: pop .2s ease-out; }
+@keyframes shake { 0%,100% { transform: none } 25% { transform: translateX(-5px) } 75% { transform: translateX(5px) } }
+.shake { animation: shake .25s ease-in-out; }
+.feed { scroll-snap-type: y mandatory; overflow-y: auto; overscroll-behavior-y: contain; }
 .feed > * { scroll-snap-align: start; scroll-snap-stop: always; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 @keyframes grow { from { width: 0 } to { width: 100% } }
+@media (prefers-reduced-motion: reduce) { .pop, .shake { animation: none; } }

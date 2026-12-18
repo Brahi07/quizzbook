@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import { Avatar } from "@/components/ui";
 
 export type FoundUser = { id: string; username: string; qb_id: string };
 
@@ -26,13 +27,13 @@ export default function UserSearch({ onPick, placeholder = "Pseudo ou identifian
     <div>
       <div className="relative">
         <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--mute)" }} />
-        <input className="field pl-10" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="field !pl-10" aria-label="Rechercher un joueur" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {q.trim().length >= 2 && (
         <ul className="mt-2 flex flex-col gap-1">
           {res.map((u) => (
-            <li key={u.id}><button type="button" onClick={() => onPick(u)} className="flex w-full items-center gap-3 rounded-xl p-2 text-left" style={{ background: "var(--card)" }}>
-              <span className="grid h-9 w-9 place-items-center rounded-full font-bold" style={{ background: "var(--brand)" }}>{u.username[0].toUpperCase()}</span>
+            <li key={u.id}><button type="button" onClick={() => onPick(u)} className="card flex w-full items-center gap-3 !p-2 text-left">
+              <Avatar name={u.username} />
               <span><b className="block leading-tight">{u.username}</b><span className="text-xs" style={{ color: "var(--accent)" }}>{u.qb_id}</span></span>
             </button></li>
           ))}

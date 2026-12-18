@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
+import InstallButton from "@/components/InstallButton";
+import { Logo } from "@/components/ui";
 
 export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
@@ -49,8 +51,10 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-5 px-5 py-10">
       <div className="text-center">
-        <h1 className="text-4xl font-black tracking-tight">Quizz<span style={{ color: "var(--brand)" }}>Book</span></h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--mute)" }}>Quiz, défis et bonne humeur.</p>
+        <div className="mb-2 flex justify-center"><Logo size={64} /></div>
+        <h1 className="text-3xl font-extrabold tracking-tight">QuizzBook</h1>
+        <p className="mt-1 text-sm" style={{ color: "var(--mute)" }}>Le savoir devient un jeu.</p>
+        <InstallButton className="mt-3" />
       </div>
       <form onSubmit={submit} className="flex flex-col gap-3 pop">
         {mode === "signup" && (

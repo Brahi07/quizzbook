@@ -2,15 +2,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Share2, Swords, Volume2, VolumeX } from "lucide-react";
+import { Brain, Check, Heart, Search, Share2, Trophy, Volume2, VolumeX, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { FeedQuiz } from "@/lib/types";
 import { isMuted, loadSounds, play, setMuted } from "@/lib/sounds";
 import StoriesRail from "@/components/StoriesRail";
+import InstallButton from "@/components/InstallButton";
+import { alertDialog } from "@/components/ui/Dialog";
+import { Avatar, EmptyState, Loading, Logo } from "@/components/ui";
 
 const PAGE = 8;
 const COLS = "id,title,description,category,difficulty,question_count,play_count,like_count,comment_count,published_at,creator_id,profiles:creator_id(username,avatar_url,qb_id),quiz_questions(id,position,text,quiz_answers(id,position,text))";
-const GRADS = ["from-violet-800 to-fuchsia-700", "from-indigo-800 to-sky-700", "from-rose-800 to-orange-600", "from-emerald-800 to-teal-600", "from-amber-700 to-red-700"];
 
 type Card = FeedQuiz & { key: string };
 type Result = { picked: string; correct: string; ok: boolean };
@@ -105,82 +107,85 @@ export default function Feed() {
 
   async function share(q: Card) {
     const url = `${location.origin}/quiz/${q.id}`;
-    try { if (navigator.share) await navigator.share({ title: q.title, text: "Relève le défi sur QuizzBook !", url }); else { await navigator.clipboard.writeText(url); alert("Lien copié !"); } } catch { /* partage annulé */ }
+    try { if (navigator.share) await navigator.share({ title: q.title, text: "Relève le défi sur QuizzBook !", url }); else { await navigator.clipboard.writeText(url); await alertDialog("Lien copié !"); } } catch { /* partage annulé */ }
   }
 
-  if (empty) return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center pop">
-      <div className="text-5xl">🧠</div>
-      <h2 className="text-xl font-bold">Aucun quiz pour l&apos;instant</h2>
-      <p style={{ color: "var(--mute)" }}>Sois le premier à publier un quiz !</p>
-      <Link href="/create" className="btn btn-brand">Créer un quiz</Link>
-    </div>
-  );
-
   return (
-    <div className="relative min-h-0 flex-1">
-      <div ref={feedRef} onScroll={onScroll} className="feed h-full">
-        {items.map((q, i) => {
-          const question = q.quiz_questions[0];
-          const res = results[q.key];
-          const answers = [...question.quiz_answers].sort((a, b) => a.position - b.position);
-          return (
-            <section key={q.key} className={`relative flex h-full flex-col bg-gradient-to-br px-5 pb-5 pt-28 ${GRADS[i % GRADS.length]}`}>
-              <Link href={`/u/${q.creator_id}`} className="mb-3 flex items-center gap-2">
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-black/30 text-sm font-bold">{(q.profiles?.username ?? "?")[0].toUpperCase()}</span>
-                <span className="text-sm font-semibold">{q.profiles?.username ?? "Anonyme"}</span>
-              </Link>
-              <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
-                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.category}</span>
-                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.difficulty}</span>
-                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.question_count} questions</span>
-                <span className="rounded-full bg-black/30 px-2.5 py-1">{q.play_count} participation{q.play_count > 1 ? "s" : ""}</span>
-              </div>
-              <p className="mt-2 text-xs opacity-80">{q.title}</p>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-1 px-3">
+        <Logo size={30} />
+        <h1 className="ml-1 min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">QuizzBook</h1>
+        <InstallButton />
+        <Link href="/u" className="icon-btn" aria-label="Trouver des joueurs"><Search size={21} /></Link>
+        <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); }} className="icon-btn" aria-label={muted ? "Activer le son" : "Couper le son"}>
+          {muted ? <VolumeX size={21} /> : <Volume2 size={21} />}
+        </button>
+      </header>
+      <div className="shrink-0" style={{ borderBottom: "1px solid var(--line)" }}><StoriesRail /></div>
 
-              <div className="flex flex-1 flex-col justify-center gap-4 pr-12">
-                <p className="text-xs font-bold uppercase tracking-wider opacity-70">Question 1</p>
-                <h2 className="text-2xl font-black leading-snug">{question.text}</h2>
-                <div className="flex flex-col gap-2.5">
-                  {answers.map((a) => {
-                    let bg = "rgba(0,0,0,.32)"; let border = "rgba(255,255,255,.18)";
-                    if (res) {
-                      if (a.id === res.correct) { bg = "var(--ok)"; border = "var(--ok)"; }
-                      else if (a.id === res.picked) { bg = "var(--bad)"; border = "var(--bad)"; }
-                    }
-                    return (
-                      <button key={a.id} onClick={() => answer(q, a.id)} disabled={!!res || busyCard === q.key}
-                        className="rounded-2xl px-4 py-3.5 text-left font-semibold text-white transition active:scale-[.98] disabled:cursor-default"
-                        style={{ background: bg, border: `1px solid ${border}` }}>{a.text}</button>
-                    );
-                  })}
+      {empty ? (
+        <EmptyState icon={<Brain size={30} />} title="Aucun quiz pour l'instant" text="Sois le premier à publier un quiz !">
+          <Link href="/create" className="btn btn-brand">Créer un quiz</Link>
+        </EmptyState>
+      ) : (
+        <div ref={feedRef} onScroll={onScroll} className="feed relative min-h-0 flex-1">
+          {!items.length && !error && <div className="flex h-full"><Loading /></div>}
+          {items.map((q) => {
+            const question = q.quiz_questions[0];
+            const res = results[q.key];
+            const answers = [...question.quiz_answers].sort((a, b) => a.position - b.position);
+            const isLiked = liked.has(q.id);
+            return (
+              <section key={q.key} className="flex min-h-full flex-col px-4 pt-3" style={{ borderBottom: "8px solid var(--card)" }}>
+                <Link href={`/u/${q.creator_id}`} className="flex items-center gap-2.5">
+                  <Avatar name={q.profiles?.username ?? "?"} url={q.profiles?.avatar_url} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold leading-tight">{q.profiles?.username ?? "Anonyme"}</span>
+                    <span className="block truncate text-xs" style={{ color: "var(--mute)" }}>{q.title}</span>
+                  </span>
+                </Link>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <span className="chip chip-brand">{q.category}</span>
+                  <span className="chip capitalize">{q.difficulty}</span>
+                  <span className="chip">{q.question_count} question{q.question_count > 1 ? "s" : ""}</span>
+                  <span className="chip">{q.play_count} participation{q.play_count > 1 ? "s" : ""}</span>
                 </div>
-                {cardError[q.key] && <p className="text-sm font-semibold" style={{ color: "#fecaca" }}>{cardError[q.key]}</p>}
-                {res && <p className="pop text-sm font-bold">{res.ok ? "✅ Bonne réponse ! On continue…" : "❌ Raté ! On continue…"}</p>}
-              </div>
 
-              <div className="absolute bottom-24 right-3 flex flex-col items-center gap-5">
-                <button onClick={() => toggleLike(q.id)} className="flex flex-col items-center text-xs" aria-label="J'aime">
-                  <Heart size={32} fill={liked.has(q.id) ? "#fff" : "none"} /> {q.like_count}
-                </button>
-                <button onClick={() => share(q)} className="flex flex-col items-center text-xs" aria-label="Partager"><Share2 size={30} />Partager</button>
-                <Link href={`/defis?quiz=${q.id}`} className="flex flex-col items-center text-xs" aria-label="Défier"><Swords size={30} />Défier</Link>
-              </div>
-            </section>
-          );
-        })}
-        <div ref={sentinel} className="h-px" />
-        {error && <div className="grid h-full place-items-center"><button className="btn btn-ghost" onClick={load}>Réessayer</button></div>}
-      </div>
+                <div className="flex flex-1 flex-col justify-center gap-3 py-3">
+                  <h2 className="break-words text-[21px] font-extrabold leading-snug">{question.text}</h2>
+                  <div className="flex flex-col gap-2">
+                    {answers.map((a) => {
+                      const right = !!res && a.id === res.correct;
+                      const wrong = !!res && !right && a.id === res.picked;
+                      return (
+                        <button key={a.id} onClick={() => answer(q, a.id)} disabled={!!res || busyCard === q.key}
+                          className={`flex min-h-12 items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${wrong ? "shake" : ""}`}
+                          style={{ background: right ? "var(--ok-soft)" : wrong ? "var(--bad-soft)" : "var(--card)", border: `1.5px solid ${right ? "var(--ok)" : wrong ? "var(--bad)" : "var(--line)"}` }}>
+                          <span className="min-w-0 break-words">{a.text}</span>
+                          {right && <Check size={18} className="shrink-0" style={{ color: "var(--ok)" }} />}
+                          {wrong && <X size={18} className="shrink-0" style={{ color: "var(--bad)" }} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {cardError[q.key] && <p className="text-sm font-semibold" style={{ color: "var(--bad)" }}>{cardError[q.key]}</p>}
+                  {res && <p className="pop text-sm font-bold" style={{ color: res.ok ? "var(--ok)" : "var(--bad)" }}>{res.ok ? "Bonne réponse ! On continue…" : "Raté ! On continue…"}</p>}
+                </div>
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/60 to-transparent pb-4">
-        <div className="pointer-events-auto flex items-start gap-2 pr-3">
-          <div className="min-w-0 flex-1"><StoriesRail /></div>
-          <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); }} className="mt-3 rounded-full bg-black/40 p-2" aria-label={muted ? "Activer le son" : "Couper le son"}>
-            {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-          </button>
+                <div className="flex items-center gap-1 py-1.5" style={{ borderTop: "1px solid var(--line)" }}>
+                  <button onClick={() => toggleLike(q.id)} className="btn !px-2 text-sm" aria-label="J'aime" aria-pressed={isLiked} style={{ color: isLiked ? "var(--bad)" : "var(--ink)" }}>
+                    <Heart size={20} fill={isLiked ? "currentColor" : "none"} />{q.like_count}
+                  </button>
+                  <button onClick={() => share(q)} className="btn !px-2 text-sm"><Share2 size={20} />Partager</button>
+                  <Link href={`/defis?quiz=${q.id}`} className="btn ml-auto text-sm" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Trophy size={18} />Défier</Link>
+                </div>
+              </section>
+            );
+          })}
+          <div ref={sentinel} className="h-px" />
+          {error && <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"><p className="text-sm">{error}</p><button className="btn btn-ghost" onClick={load}>Réessayer</button></div>}
         </div>
-      </div>
+      )}
     </div>
   );
 }
