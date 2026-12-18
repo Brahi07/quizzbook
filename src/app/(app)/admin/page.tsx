@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Play, Trash2, Upload } from "lucide-react";
+import { Lock, Play, Trash2, Upload } from "lucide-react";
+import { confirmDialog } from "@/components/ui/Dialog";
+import { EmptyState, Loading, PageHeader } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 import { SOUND_LABELS, play, reloadSounds, type SoundEvent } from "@/lib/sounds";
 
@@ -43,6 +45,7 @@ export default function Admin() {
   }
 
   async function remove(event: SoundEvent) {
+    if (!(await confirmDialog({ title: "Supprimer ce son ?", message: SOUND_LABELS[event], ok: "Supprimer", danger: true }))) return;
     const old = rows.find((r) => r.event === event)?.path;
     setBusy(event);
     const { error } = await supabase.from("sound_settings").update({ url: null, path: null, updated_at: new Date().toISOString() }).eq("event", event);
@@ -50,27 +53,29 @@ export default function Admin() {
     await load(); setBusy(null);
   }
 
-  if (ok === null) return <div className="grid flex-1 place-items-center" style={{ color: "var(--mute)" }}>Chargement…</div>;
-  if (!ok) return <div className="grid flex-1 place-items-center p-8 text-center"><div><p className="text-lg font-bold">Accès réservé</p><p className="mt-1 text-sm" style={{ color: "var(--mute)" }}>Cet espace est réservé à l&apos;administrateur.</p><Link href="/" className="btn btn-ghost mt-4">Retour</Link></div></div>;
+  if (ok === null) return <Loading />;
+  if (!ok) return <><PageHeader title="Espace admin" back /><EmptyState icon={<Lock size={30} />} title="Accès réservé" text="Cet espace est réservé à l'administrateur."><Link href="/" className="btn btn-ghost">Retour</Link></EmptyState></>;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-5">
-      <div className="mb-1 flex items-center gap-3"><Link href="/profile" aria-label="Retour"><ArrowLeft /></Link><h1 className="text-2xl font-black">Espace admin</h1></div>
+    <>
+    <PageHeader title="Espace admin" back />
+    <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <p className="mb-4 text-sm" style={{ color: "var(--mute)" }}>Sons des actions de l&apos;application. Fichiers audio courts (1 Mo max). Sans son, l&apos;action reste silencieuse.</p>
       <div className="flex flex-col gap-3">
         {rows.map((r) => (
-          <div key={r.event} className="rounded-2xl p-4" style={{ background: "var(--card)", border: "1px solid var(--line)" }}>
+          <div key={r.event} className="card">
             <div className="flex items-center justify-between"><b>{SOUND_LABELS[r.event]}</b><span className="text-xs" style={{ color: r.url ? "var(--ok)" : "var(--mute)" }}>{r.url ? "Défini" : "Aucun son"}</span></div>
             <div className="mt-3 flex gap-2">
               <label className="btn btn-ghost flex-1 cursor-pointer !py-2 text-sm"><Upload size={16} />{busy === r.event ? "Envoi…" : r.url ? "Remplacer" : "Ajouter"}
                 <input type="file" accept="audio/*" className="hidden" disabled={busy !== null} onChange={(e) => { upload(r.event, e.target.files?.[0] ?? null); e.target.value = ""; }} /></label>
               <button className="btn btn-ghost !px-4 !py-2" disabled={!r.url} onClick={() => play(r.event, true)} aria-label="Écouter"><Play size={16} /></button>
-              <button className="btn btn-ghost !px-4 !py-2" disabled={!r.url || busy !== null} onClick={() => remove(r.event)} aria-label="Supprimer"><Trash2 size={16} /></button>
+              <button className="btn btn-danger !px-4 !py-2" disabled={!r.url || busy !== null} onClick={() => remove(r.event)} aria-label="Supprimer"><Trash2 size={16} /></button>
             </div>
           </div>
         ))}
       </div>
       {msg && <p className="mt-3 text-sm" style={{ color: "var(--accent)" }}>{msg}</p>}
     </div>
+    </>
   );
 }

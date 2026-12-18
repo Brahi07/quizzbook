@@ -1,8 +1,8 @@
 "use client";
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { UserX } from "lucide-react";
+import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 
 type P = { id: string; username: string; qb_id: string; bio: string | null };
@@ -10,7 +10,6 @@ type Q = { id: string; title: string; category: string; play_count: number; like
 
 export default function UserPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
   const [me, setMe] = useState<string | null>(null);
   const [p, setP] = useState<P | null>(null);
   const [quizzes, setQuizzes] = useState<Q[]>([]);
@@ -46,26 +45,29 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
     setBusy(false);
   }
 
-  if (missing) return <div className="grid flex-1 place-items-center p-8 text-center"><div><p>Ce joueur n&apos;existe pas.</p><Link href="/u" className="btn btn-ghost mt-4">Rechercher</Link></div></div>;
-  if (!p) return <div className="grid flex-1 place-items-center" style={{ color: "var(--mute)" }}>Chargement…</div>;
+  if (missing) return <><PageHeader title="Profil" back /><EmptyState icon={<UserX size={30} />} title="Ce joueur n'existe pas."><Link href="/u" className="btn btn-ghost">Rechercher</Link></EmptyState></>;
+  if (!p) return <Loading />;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-5">
-      <button onClick={() => router.back()} aria-label="Retour" className="mb-3"><ArrowLeft /></button>
-      <div className="pop flex items-center gap-4">
-        <div className="grid h-20 w-20 place-items-center rounded-full text-3xl font-black" style={{ background: "var(--brand)" }}>{p.username[0].toUpperCase()}</div>
-        <div><h1 className="text-xl font-black">{p.username}</h1><p className="text-sm" style={{ color: "var(--accent)" }}>{p.qb_id}</p></div>
+    <>
+      <PageHeader title={p.username} back />
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="pop flex flex-col items-center text-center">
+          <Avatar name={p.username} size={84} />
+          <h2 className="mt-2 max-w-full break-words text-xl font-extrabold">{p.username}</h2>
+          <p className="text-sm" style={{ color: "var(--brand-ink)" }}>{p.qb_id}</p>
+          {p.bio && <p className="mt-2 break-words text-sm" style={{ color: "var(--mute)" }}>{p.bio}</p>}
+        </div>
+        <div className="mt-4 grid grid-cols-3 text-center text-xs" style={{ color: "var(--mute)" }}>
+          {[[followers, "abonnés"], [following, "abonnements"], [quizzes.length, "quiz"]].map(([n, l]) => <div key={l as string}><b className="block text-lg" style={{ color: "var(--ink)" }}>{n}</b>{l}</div>)}
+        </div>
+        {me && me !== id && <button className={`btn mt-4 w-full ${isFollowing ? "btn-ghost" : "btn-brand"}`} onClick={toggle} disabled={busy} aria-pressed={isFollowing}>{isFollowing ? "Abonné ✓" : "S'abonner"}</button>}
+        <h3 className="mb-2 mt-6 font-bold">Quiz publiés</h3>
+        <div className="flex flex-col gap-2">
+          {quizzes.length ? quizzes.map((q) => (
+            <Link key={q.id} href={`/quiz/${q.id}`} className="card !p-3"><b className="break-words">{q.title}</b><p className="text-xs" style={{ color: "var(--mute)" }}>{q.category} · {q.play_count} parties · {q.like_count} ♥</p></Link>
+          )) : <p className="py-4 text-center text-sm" style={{ color: "var(--mute)" }}>Aucun quiz publié.</p>}
+        </div>
       </div>
-      {p.bio && <p className="mt-3 text-sm" style={{ color: "var(--mute)" }}>{p.bio}</p>}
-      <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
-        {[[followers, "abonnés"], [following, "abonnements"], [quizzes.length, "quiz"]].map(([n, l]) => <div key={l as string} className="rounded-xl py-2" style={{ background: "var(--card)" }}><b className="block text-lg">{n}</b>{l}</div>)}
-      </div>
-      {me && me !== id && <button className="btn mt-4 w-full" style={{ background: isFollowing ? "var(--card)" : "var(--brand)", border: "1px solid var(--line)" }} onClick={toggle} disabled={busy}>{isFollowing ? "Abonné ✓" : "S'abonner"}</button>}
-      <h2 className="mb-2 mt-6 font-bold">Quiz publiés</h2>
-      <div className="flex flex-col gap-2">
-        {quizzes.length ? quizzes.map((q) => (
-          <Link key={q.id} href={`/quiz/${q.id}`} className="rounded-xl p-3" style={{ background: "var(--card)" }}><b>{q.title}</b><p className="text-xs" style={{ color: "var(--mute)" }}>{q.category} · {q.play_count} parties · {q.like_count} ♥</p></Link>
-        )) : <p className="py-4 text-center text-sm" style={{ color: "var(--mute)" }}>Aucun quiz publié.</p>}
-      </div>
-    </div>
+    </>
   );
 }

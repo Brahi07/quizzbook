@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Image as ImageIcon, Link2, Type, HelpCircle, X } from "lucide-react";
+import { Image as ImageIcon, Link2, Type, HelpCircle, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { VISIBILITY_LABELS, type StatusKind, type StatusVisibility } from "@/lib/types";
 import UserSearch, { type FoundUser } from "@/components/UserSearch";
+import { PageHeader } from "@/components/ui";
 
-const COLORS = ["#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#0ea5e9", "#ef4444", "#334155"];
+const COLORS = ["#0A7C83", "#172B3A", "#1D6FB8", "#127A4B", "#B45309", "#C62F36", "#475569"];
 const MAX_MB = 50;
 const TABS: { id: StatusKind; label: string; Icon: typeof Type }[] = [
   { id: "text", label: "Texte", Icon: Type }, { id: "image", label: "Photo / vidéo", Icon: ImageIcon },
@@ -87,30 +88,30 @@ export default function NewStatus() {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-5 pb-8">
-      <div className="mb-4 flex items-center gap-3"><button onClick={() => router.back()} aria-label="Retour"><ArrowLeft /></button><h1 className="text-2xl font-black">Nouveau statut</h1></div>
-
-      <div className="flex gap-2 overflow-x-auto">
+    <>
+    <PageHeader title="Nouveau statut" back />
+    <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-8">
+      <div className="tabs no-scrollbar overflow-x-auto" role="tablist">
         {TABS.map(({ id, label, Icon }) => (
-          <button key={id} onClick={() => setTab(id)} className="btn shrink-0 !px-4 !py-2 text-sm" style={{ background: tab === id ? "var(--brand)" : "var(--card)" }}><Icon size={16} />{label}</button>
+          <button key={id} onClick={() => setTab(id)} role="tab" aria-selected={tab === id} className="tab shrink-0"><Icon size={16} />{label}</button>
         ))}
       </div>
 
       <div className="mt-4 flex flex-col gap-3">
         {(tab === "text" || tab === "link" || tab === "quiz") && (
-          <div className="grid min-h-48 place-items-center rounded-3xl p-6" style={{ background: color }}>
+          <div className="grid min-h-48 place-items-center rounded-xl p-5 text-white" style={{ background: color }}>
             <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={700} rows={4}
               placeholder={tab === "text" ? "Écris ton statut…" : "Ajoute un message (facultatif)"}
               className="w-full resize-none bg-transparent text-center text-2xl font-bold placeholder-white/60 outline-none" />
           </div>
         )}
         {(tab === "text" || tab === "link" || tab === "quiz") && (
-          <div className="flex gap-2">{COLORS.map((c) => <button key={c} onClick={() => setColor(c)} aria-label={`Couleur ${c}`} className="h-8 w-8 rounded-full" style={{ background: c, outline: color === c ? "3px solid white" : "none" }} />)}</div>
+          <div className="flex flex-wrap gap-2.5">{COLORS.map((c) => <button key={c} onClick={() => setColor(c)} aria-label={`Couleur ${c}`} className="h-8 w-8 rounded-full" style={{ background: c, outline: color === c ? "2px solid var(--ink)" : "none", outlineOffset: 2 }} />)}</div>
         )}
 
         {tab === "image" && (
           <>
-            <label className="grid min-h-48 cursor-pointer place-items-center rounded-3xl border-2 border-dashed p-4 text-center" style={{ borderColor: "var(--line)", background: "var(--card)" }}>
+            <label className="grid min-h-48 cursor-pointer place-items-center rounded-xl border-2 border-dashed p-4 text-center" style={{ borderColor: "var(--line)", background: "var(--card)" }}>
               {preview && file ? (file.type.startsWith("video/")
                 ? <video src={preview} controls playsInline className="max-h-72 rounded-xl" />
                 // eslint-disable-next-line @next/next/no-img-element
@@ -140,7 +141,7 @@ export default function NewStatus() {
           <div>
             <p className="mb-2 text-sm font-semibold">{visibility === "selected" ? "Personnes autorisées" : "Personnes exclues"}</p>
             <div className="mb-2 flex flex-wrap gap-2">
-              {people.map((p) => <span key={p.id} className="flex items-center gap-1 rounded-full px-3 py-1 text-sm" style={{ background: "var(--brand)" }}>{p.username}<button onClick={() => setPeople(people.filter((x) => x.id !== p.id))} aria-label="Retirer"><X size={14} /></button></span>)}
+              {people.map((p) => <span key={p.id} className="chip chip-brand gap-1 !text-sm">{p.username}<button onClick={() => setPeople(people.filter((x) => x.id !== p.id))} aria-label="Retirer"><X size={14} /></button></span>)}
             </div>
             <UserSearch onPick={(u) => setPeople((a) => a.some((x) => x.id === u.id) ? a : [...a, u])} />
           </div>
@@ -150,5 +151,6 @@ export default function NewStatus() {
         <button className="btn btn-brand mt-2" disabled={busy} onClick={publish}>{busy ? "Publication…" : "Publier le statut"}</button>
       </div>
     </div>
+    </>
   );
 }

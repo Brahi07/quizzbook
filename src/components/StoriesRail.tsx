@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { StatusRow } from "@/lib/types";
 import StoryViewer, { type Group } from "@/components/StoryViewer";
+import { Avatar } from "@/components/ui";
 
 export default function StoriesRail() {
   const [me, setMe] = useState<string | null>(null);
@@ -37,26 +38,26 @@ export default function StoriesRail() {
 
   const mine = groups.find((g) => g.userId === me);
   const others = groups.filter((g) => g.userId !== me);
-  const ring = (g: Group) => g.items.every((i) => i.user_id === me || seen.has(i.id)) ? "var(--line)" : "var(--accent)";
+  const ring = (g: Group) => g.items.every((i) => i.user_id === me || seen.has(i.id)) ? "var(--line)" : "var(--brand)";
 
   return (
     <>
-      <div className="flex gap-3 overflow-x-auto px-4 pb-1 pt-3" style={{ scrollbarWidth: "none" }}>
+      <div className="no-scrollbar flex gap-3 overflow-x-auto px-3 pb-2">
         <div className="flex w-14 shrink-0 flex-col items-center gap-1 text-[10px]">
           {mine ? (
-            <button onClick={() => setOpen(groups.indexOf(mine))} className="grid h-14 w-14 place-items-center rounded-full p-[2px]" style={{ background: "var(--brand)" }} aria-label="Voir mon statut">
-              <span className="grid h-full w-full place-items-center rounded-full bg-black/60 text-lg font-bold">{mine.username[0].toUpperCase()}</span>
+            <button onClick={() => setOpen(groups.indexOf(mine))} className="grid h-14 w-14 place-items-center rounded-full border-2" style={{ borderColor: "var(--brand)" }} aria-label="Voir mon statut">
+              <Avatar name={mine.username} size={46} />
             </button>
           ) : (
-            <Link href="/status/new" className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-white/60 bg-black/30" aria-label="Ajouter un statut"><Plus /></Link>
+            <Link href="/status/new" className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed" style={{ borderColor: "var(--line)", color: "var(--brand-ink)" }} aria-label="Ajouter un statut"><Plus /></Link>
           )}
           <span className="max-w-full truncate">Mon statut</span>
           {mine && <Link href="/status/new" className="-mt-1 text-[10px] underline">Ajouter</Link>}
         </div>
         {others.map((g) => (
           <button key={g.userId} onClick={() => setOpen(groups.indexOf(g))} className="flex w-14 shrink-0 flex-col items-center gap-1 text-[10px]">
-            <span className="grid h-14 w-14 place-items-center rounded-full p-[2px]" style={{ background: ring(g) }}>
-              <span className="grid h-full w-full place-items-center rounded-full bg-black/60 text-lg font-bold">{g.username[0].toUpperCase()}</span>
+            <span className="grid h-14 w-14 place-items-center rounded-full border-2" style={{ borderColor: ring(g) }}>
+              <Avatar name={g.username} size={46} />
             </span>
             <span className="max-w-full truncate">{g.username}</span>
           </button>

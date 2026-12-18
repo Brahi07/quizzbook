@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Eye, ExternalLink, Play, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { StatusRow } from "@/lib/types";
+import { confirmDialog } from "@/components/ui/Dialog";
 
 export type Group = { userId: string; username: string; items: StatusRow[] };
 const EMOJIS = ["❤️", "😂", "😮", "👏", "🔥"];
@@ -20,6 +21,7 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
   const [showViewers, setShowViewers] = useState(false);
   const [sent, setSent] = useState("");
   const [vp, setVp] = useState(0);
+  const [paused, setPaused] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const group = groups[g];
@@ -55,10 +57,10 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
 
   // Avance automatique (les vidéos avancent à leur fin)
   useEffect(() => {
-    if (!item || item.kind === "video" || showViewers) return;
+    if (!item || item.kind === "video" || showViewers || paused) return;
     timer.current = setTimeout(next, DURATION);
     return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [item, next, showViewers]);
+  }, [item, next, showViewers, paused]);
 
   async function react(emoji: string) {
     if (!item) return;
@@ -67,7 +69,11 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
   }
 
   async function remove() {
-    if (!item || !confirm("Supprimer ce statut ?")) return;
+    if (!item) return;
+    setPaused(true);
+    const sure = await confirmDialog({ title: "Supprimer ce statut ?", ok: "Supprimer", danger: true });
+    setPaused(false);
+    if (!sure) return;
     if (item.media_path) await supabase.storage.from("statuses").remove([item.media_path]);
     await supabase.from("statuses").delete().eq("id", item.id);
     onClose();
@@ -77,14 +83,14 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
   const domain = item.link_url ? (() => { try { return new URL(item.link_url).hostname; } catch { return item.link_url; } })() : "";
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black" role="dialog" aria-label={`Statut de ${group.username}`}>
+    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-label={`Statut de ${group.username}`}>
       <div className="absolute inset-x-0 top-0 z-20 p-3" style={{ background: "linear-gradient(#000a, transparent)" }}>
         <div className="flex gap-1">
           {group.items.map((it, i) => (
             <div key={it.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/30">
               {i < s ? <div className="h-full w-full bg-white" />
                 : i === s ? (it.kind === "video" ? <div className="h-full bg-white" style={{ width: `${vp}%` }} />
-                  : <div key={it.id} className="h-full bg-white" style={{ animation: `grow ${DURATION}ms linear forwards`, animationPlayState: showViewers ? "paused" : "running" }} />) : null}
+                  : <div key={it.id} className="h-full bg-white" style={{ animation: `grow ${DURATION}ms linear forwards`, animationPlayState: showViewers || paused ? "paused" : "running" }} />) : null}
             </div>
           ))}
         </div>
