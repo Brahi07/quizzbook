@@ -7,11 +7,12 @@ import { getUid } from "@/lib/session";
 import { supabase } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/image";
 import { sniffBlob } from "@/lib/filecheck";
+import QuizGrid, { fetchGridQuizzes, type GridQuiz } from "@/components/QuizGrid";
 import { confirmDialog } from "@/components/ui/Dialog";
 
 type Profile = { id: string; username: string; qb_id: string; bio: string | null; avatar_url: string | null };
 const AVATAR_MARK = "/storage/v1/object/public/avatars/";
-type MyQuiz = { id: string; title: string; status: string; play_count: number; like_count: number };
+type MyQuiz = GridQuiz & { status: string };
 type Rec = { quiz_id: string; best_score: number; best_pct: number; attempts: number; quizzes: { title: string } | null };
 
 export default function ProfilePage() {
@@ -28,13 +29,13 @@ export default function ProfilePage() {
     const uid = await getUid(); if (!uid) return; const user = { id: uid };
     const [pr, qz, rc, fr, fg] = await Promise.all([
       supabase.from("profiles").select("id,username,qb_id,bio,avatar_url").eq("id", user.id).single<Profile>(),
-      supabase.from("quizzes").select("id,title,status,play_count,like_count").eq("creator_id", user.id).order("created_at", { ascending: false }).returns<MyQuiz[]>(),
+      fetchGridQuizzes(user.id, false) as Promise<MyQuiz[]>,
       supabase.from("personal_records").select("quiz_id,best_score,best_pct,attempts,quizzes(title)").eq("user_id", user.id).order("updated_at", { ascending: false }).returns<Rec[]>(),
       supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", user.id),
       supabase.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", user.id),
     ]);
     if (pr.data) { setP(pr.data); setName(pr.data.username); setBio(pr.data.bio ?? ""); }
-    setQuizzes(qz.data ?? []); setRecs(rc.data ?? []); setFollowers(fr.count ?? 0); setFollowing(fg.count ?? 0);
+    setQuizzes(qz); setRecs(rc.data ?? []); setFollowers(fr.count ?? 0); setFollowing(fg.count ?? 0);
   }
   useEffect(() => { load(); }, []);
 
@@ -120,11 +121,8 @@ export default function ProfilePage() {
         <div className="tabs mt-4" role="tablist">
           {(["quiz", "records"] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className="tab">{t === "quiz" ? "Mes quiz" : "Records"}</button>)}
         </div>
+        {tab === "quiz" && <div className="mt-3"><QuizGrid quizzes={quizzes} owner empty="Publie ton premier quiz avec le bouton +." /></div>}
         <div className="mt-3 flex flex-col gap-2">
-          {tab === "quiz" && (quizzes.length ? quizzes.map((q) => (
-            <Link key={q.id} href={`/quiz/${q.id}`} className="card !p-3">
-              <b className="break-words">{q.title}</b><p className="text-xs" style={{ color: "var(--mute)" }}>{q.status === "draft" ? "Brouillon" : `${q.play_count} parties · ${q.like_count} ♥`}</p>
-            </Link>)) : empty("Aucun quiz pour l'instant."))}
           {tab === "records" && (recs.length ? recs.map((r) => (
             <Link key={r.quiz_id} href={`/quiz/${r.quiz_id}`} className="card !p-3">
               <b className="break-words">{r.quizzes?.title}</b><p className="text-xs" style={{ color: "var(--mute)" }}>Record : {r.best_pct}% · {r.attempts} tentative{r.attempts > 1 ? "s" : ""}</p>

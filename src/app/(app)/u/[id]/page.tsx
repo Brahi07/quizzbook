@@ -5,10 +5,11 @@ import { Flag, UserX } from "lucide-react";
 import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
 import { getUid } from "@/lib/session";
 import { promptDialog, alertDialog } from "@/components/ui/Dialog";
+import QuizGrid, { fetchGridQuizzes, type GridQuiz } from "@/components/QuizGrid";
 import { supabase } from "@/lib/supabase/client";
 
 type P = { id: string; username: string; qb_id: string; bio: string | null; avatar_url: string | null };
-type Q = { id: string; title: string; category: string; play_count: number; like_count: number };
+type Q = GridQuiz;
 
 export default function UserPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -27,13 +28,13 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
       setMe(user?.id ?? null);
       const [pr, qz, fr, fg, mine] = await Promise.all([
         supabase.from("profiles").select("id,username,qb_id,bio,avatar_url").eq("id", id).maybeSingle<P>(),
-        supabase.from("quizzes").select("id,title,category,play_count,like_count").eq("creator_id", id).eq("status", "published").order("published_at", { ascending: false }).returns<Q[]>(),
+        fetchGridQuizzes(id, true),
         supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", id),
         supabase.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", id),
         user ? supabase.from("follows").select("follower_id").match({ follower_id: user.id, following_id: id }).maybeSingle() : Promise.resolve({ data: null }),
       ]);
       if (!pr.data) return setMissing(true);
-      setP(pr.data); setQuizzes(qz.data ?? []); setFollowers(fr.count ?? 0); setFollowing(fg.count ?? 0); setIsFollowing(!!mine.data);
+      setP(pr.data); setQuizzes(qz); setFollowers(fr.count ?? 0); setFollowing(fg.count ?? 0); setIsFollowing(!!mine.data);
     })();
   }, [id]);
 
@@ -72,11 +73,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
         {me && me !== id && <button className={`btn mt-4 w-full ${isFollowing ? "btn-ghost" : "btn-brand"}`} onClick={toggle} disabled={busy} aria-pressed={isFollowing}>{isFollowing ? "Abonné ✓" : "S'abonner"}</button>}
         {me && me !== id && <button className="mt-2 flex w-full items-center justify-center gap-1.5 text-sm underline" style={{ color: "var(--mute)" }} onClick={report}><Flag size={14} />Signaler ce profil</button>}
         <h3 className="mb-2 mt-6 font-bold">Quiz publiés</h3>
-        <div className="flex flex-col gap-2">
-          {quizzes.length ? quizzes.map((q) => (
-            <Link key={q.id} href={`/quiz/${q.id}`} className="card !p-3"><b className="break-words">{q.title}</b><p className="text-xs" style={{ color: "var(--mute)" }}>{q.category} · {q.play_count} parties · {q.like_count} ♥</p></Link>
-          )) : <p className="py-4 text-center text-sm" style={{ color: "var(--mute)" }}>Aucun quiz publié.</p>}
-        </div>
+        <QuizGrid quizzes={quizzes} owner={!!me && me === id} empty="Aucun quiz publié." />
       </div>
     </>
   );
