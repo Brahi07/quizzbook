@@ -40,11 +40,27 @@ const SCHEMA = {
   required: ["title", "questions"],
 };
 
+let discovered: string | null = null;
+const ver = (n: string) => parseFloat(n.match(/(\d+(?:\.\d+)?)/)?.[1] ?? "0");
+
+// Si le modèle par défaut n'existe plus (erreur 404), on choisit automatiquement le modèle « flash » le plus récent proposé par Google.
+async function pickModel(key: string, signal: AbortSignal): Promise<string | null> {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key }, signal });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const names: string[] = (data.models ?? [])
+    .filter((m: { supportedGenerationMethods?: string[] }) => m.supportedGenerationMethods?.includes("generateContent"))
+    .map((m: { name: string }) => String(m.name).replace(/^models\//, ""));
+  const stable = names.filter((n) => /flash/.test(n) && !/(lite|image|tts|live|thinking|exp|preview|audio|robotics|embedding|computer|latest)/.test(n));
+  const pool = stable.length ? stable : names.filter((n) => /flash/.test(n) && !/(image|tts|live|audio|embedding)/.test(n));
+  pool.sort((a, b) => ver(b) - ver(a));
+  return pool[0] ?? null;
+}
+
 async function callAI(system: string, user: string, signal: AbortSignal, key: string): Promise<string> {
   const provider = (Deno.env.get("AI_PROVIDER") ?? "gemini").toLowerCase();
   if (provider === "gemini") {
-    const model = Deno.env.get("AI_MODEL") ?? "gemini-2.5-flash";
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    const call = (model: string) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST", signal,
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
@@ -53,7 +69,13 @@ async function callAI(system: string, user: string, signal: AbortSignal, key: st
         generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0.7, maxOutputTokens: 8192 },
       }),
     });
-    if (!res.ok) throw new Error(`gemini ${res.status}`);
+    let model = Deno.env.get("AI_MODEL") ?? discovered ?? "gemini-2.5-flash";
+    let res = await call(model);
+    if (res.status === 404 && !Deno.env.get("AI_MODEL")) {
+      const m = await pickModel(key, signal);
+      if (m && m !== model) { model = m; discovered = m; res = await call(model); }
+    }
+    if (!res.ok) throw new Error(`gemini ${res.status} (${model}): ${(await res.text()).replace(/\s+/g, " ").slice(0, 160)}`);
     const data = await res.json();
     const out = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("");
     if (!out) throw new Error("réponse vide");
