@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Brain, Check, Heart, Search, Send, Share2, Trophy, Volume2, VolumeX, X } from "lucide-react";
+import { Bell, Brain, Check, Heart, Search, Send, Share2, Trophy, Volume2, VolumeX, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { FeedQuiz } from "@/lib/types";
 import { isMuted, loadSounds, play, setMuted } from "@/lib/sounds";
@@ -10,6 +10,7 @@ import { cacheGet, cacheSet } from "@/lib/cache";
 import { getUid } from "@/lib/session";
 import { preloadImage, publicBgUrl } from "@/lib/media";
 import { VALID, answerStyle, rightBadge, themeStyle, wrongBadge } from "@/lib/quiz-themes";
+import { useLive } from "@/lib/live";
 import StoriesRail from "@/components/StoriesRail";
 import InstallButton from "@/components/InstallButton";
 import ShareToChat from "@/components/ShareToChat";
@@ -24,6 +25,7 @@ type Result = { picked: string; correct: string; ok: boolean };
 
 export default function Feed() {
   const router = useRouter();
+  const { notifs } = useLive();
   const [items, setItems] = useState<Card[]>([]);
   const [liked, setLiked] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<Record<string, Result>>({});
@@ -142,6 +144,10 @@ export default function Feed() {
         <Logo size={30} />
         <h1 className="ml-1 min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">QuizzBook</h1>
         <InstallButton />
+        <Link href="/notifications" className="icon-btn relative" aria-label={notifs > 0 ? `Notifications, ${notifs} non vue${notifs > 1 ? "s" : ""}` : "Notifications"}>
+          <Bell size={21} />
+          {notifs > 0 && <span className="absolute right-0 top-0 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold leading-4" style={{ background: "var(--bad)", color: "var(--bg)" }}>{notifs > 99 ? "99+" : notifs}</span>}
+        </Link>
         <Link href="/u" className="icon-btn" aria-label="Trouver des joueurs"><Search size={21} /></Link>
         <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); }} className="icon-btn" aria-label={muted ? "Activer le son" : "Couper le son"}>
           {muted ? <VolumeX size={21} /> : <Volume2 size={21} />}
