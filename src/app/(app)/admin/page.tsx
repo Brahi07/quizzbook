@@ -5,10 +5,10 @@ import { Lock, Play, Trash2, Upload } from "lucide-react";
 import { confirmDialog } from "@/components/ui/Dialog";
 import { EmptyState, Loading, PageHeader } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
-import { SOUND_LABELS, play, reloadSounds, type SoundEvent } from "@/lib/sounds";
+import BackgroundsAdmin from "@/components/admin/BackgroundsAdmin";
+import { SOUND_LABELS, SOUND_ORDER, play, reloadSounds, type SoundEvent } from "@/lib/sounds";
 
 type Row = { event: SoundEvent; url: string | null; path: string | null };
-const ORDER: SoundEvent[] = ["correct", "wrong", "like", "scroll", "swipe"];
 const MAX_KB = 1024;
 
 export default function Admin() {
@@ -19,7 +19,7 @@ export default function Admin() {
 
   async function load() {
     const { data } = await supabase.from("sound_settings").select("event,url,path").returns<Row[]>();
-    setRows(ORDER.map((e) => data?.find((r) => r.event === e) ?? { event: e, url: null, path: null }));
+    setRows(SOUND_ORDER.map((e) => data?.find((r) => r.event === e) ?? { event: e, url: null, path: null }));
     await reloadSounds();
   }
   useEffect(() => {
@@ -75,6 +75,7 @@ export default function Admin() {
         ))}
       </div>
       {msg && <p className="mt-3 text-sm" style={{ color: "var(--accent)" }}>{msg}</p>}
+      <BackgroundsAdmin />
     </div>
     </>
   );

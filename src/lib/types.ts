@@ -7,6 +7,7 @@ export type FeedQuiz = {
   profiles: { username: string; avatar_url: string | null; qb_id: string } | null;
   quiz_questions: FeedQuestion[];
   bg_image_path?: string | null;
+  theme?: string;
 };
 export const CATEGORIES = ["Culture générale", "Afrique", "Histoire", "Géographie", "Sciences", "Sport", "Musique", "Cinéma", "Religion", "Business", "Technologie", "Divertissement"];
 

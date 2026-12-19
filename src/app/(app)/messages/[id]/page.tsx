@@ -9,9 +9,13 @@ import { getUid } from "@/lib/session";
 import { type Member, type Msg } from "@/lib/chat";
 import { refreshUnread, useLive } from "@/lib/live";
 import { signMany } from "@/lib/media";
+import { play } from "@/lib/sounds";
 import Bubble, { type Info as CardInfo, type Ticks } from "@/components/chat/Bubble";
 import Composer from "@/components/chat/Composer";
 import ConvInfo from "@/components/chat/ConvInfo";
+import SharePrompt, { type ShareTarget, readShareParam } from "@/components/chat/SharePrompt";
+import BackgroundPicker from "@/components/chat/BackgroundPicker";
+import Backdrop, { type ChatBg, cacheBg, cachedBg } from "@/components/chat/Backdrop";
 import { confirmDialog } from "@/components/ui/Dialog";
 import { Avatar, Loading } from "@/components/ui";
 
@@ -34,6 +38,9 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
   const [voiceUrls, setVoiceUrls] = useState<Record<string, string>>({});
   const [cards, setCards] = useState<CardInfo>({ quizzes: {}, challenges: {} });
   const [infoOpen, setInfoOpen] = useState(false);
+  const [bg, setBg] = useState<ChatBg | null>(null);
+  const [pickBg, setPickBg] = useState(false);
+  const [share, setShare] = useState<ShareTarget | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const prevHeight = useRef<number | null>(null);
@@ -83,6 +90,17 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
 
   useEffect(() => { if (me && loaded && msgs.length) cacheSet(`msgs:${me}:${id}`, msgs.filter((m) => !m.pending && !m.failed).slice(-PAGE)); }, [msgs, me, id, loaded]);
 
+  // Arrière-plan choisi pour cette conversation (cache d'abord : aucune attente à l'ouverture).
+  useEffect(() => {
+    if (!me) return;
+    const c = cachedBg(me, id); if (c !== undefined) setBg(c);
+    supabase.from("conversation_prefs").select("chat_backgrounds(id,name,path,thumb_path)").eq("conversation_id", id).maybeSingle<{ chat_backgrounds: ChatBg | null }>()
+      .then(({ data }) => { const b = data?.chat_backgrounds ?? null; setBg(b); cacheBg(me, id, b); });
+  }, [me, id]);
+
+  // Retour de la création d'un quiz / d'un défi lancée depuis cette conversation : proposition de partage.
+  useEffect(() => { const t = readShareParam(location.search); if (t) setShare(t); }, [id]);
+
   // Temps réel : nouveaux messages, suppressions, accusés de lecture, changements de membres.
   useEffect(() => {
     const ch = supabase.channel(`conv-${id}`)
@@ -114,8 +132,8 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
     if (miss.length) signMany("voice", miss).then((u) => setVoiceUrls((v) => ({ ...v, ...u })));
     const qs = [...new Set(msgs.filter((m) => m.quiz_id && !cards.quizzes[m.quiz_id]).map((m) => m.quiz_id!))];
     const cs = [...new Set(msgs.filter((m) => m.challenge_id && !cards.challenges[m.challenge_id]).map((m) => m.challenge_id!))];
-    if (qs.length) supabase.from("quizzes").select("id,title,question_count,category").in("id", qs).then(({ data }) => data && setCards((c) => ({ ...c, quizzes: { ...c.quizzes, ...Object.fromEntries(data.map((q) => [q.id, q])) } })));
-    if (cs.length) supabase.from("challenges").select("id,title,visibility").in("id", cs).then(({ data }) => data && setCards((c) => ({ ...c, challenges: { ...c.challenges, ...Object.fromEntries(data.map((q) => [q.id, q])) } })));
+    if (qs.length) supabase.from("quizzes").select("id,title,question_count,category,difficulty,theme,profiles:creator_id(username)").in("id", qs).then(({ data }) => data && setCards((c) => ({ ...c, quizzes: { ...c.quizzes, ...Object.fromEntries(data.map((q) => [q.id, q])) } })));
+    if (cs.length) supabase.from("challenges").select("id,title,visibility,starts_at,ends_at,participant_count,profiles:creator_id(username),quizzes:quiz_id(theme,question_count)").in("id", cs).then(({ data }) => data && setCards((c) => ({ ...c, challenges: { ...c.challenges, ...Object.fromEntries(data.map((q) => [q.id, q])) } })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [msgs]);
 
@@ -143,6 +161,7 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
     if (!me) return;
     const tmp = tmpId ?? `tmp-${crypto.randomUUID()}`;
     stick.current = true; setError("");
+    if (!tmpId) play("message_out");
     if (!tmpId) setMsgs((p) => [...p, { id: tmp, conversation_id: id, sender_id: me, kind: "text", body: text, media_path: null, duration_ms: null, quiz_id: null, challenge_id: null, created_at: new Date().toISOString(), deleted_at: null, pending: true }]);
     else setMsgs((p) => p.map((x) => (x.id === tmp ? { ...x, pending: true, failed: false } : x)));
     const { data, error } = await supabase.rpc("send_message", { p_conv: id, p_kind: "text", p_body: text, p_media_path: null, p_duration_ms: null, p_quiz: null, p_challenge: null });
@@ -155,6 +174,7 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
     const tmp = tmpId ?? `tmp-${crypto.randomUUID()}`;
     pendingVoice.current.set(tmp, { blob, mime, ms });
     stick.current = true; setError("");
+    if (!tmpId) play("message_out");
     if (!tmpId) setMsgs((p) => [...p, { id: tmp, conversation_id: id, sender_id: me, kind: "voice", body: null, media_path: null, duration_ms: ms, quiz_id: null, challenge_id: null, created_at: new Date().toISOString(), deleted_at: null, pending: true }]);
     else setMsgs((p) => p.map((x) => (x.id === tmp ? { ...x, pending: true, failed: false } : x)));
     const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
@@ -215,7 +235,9 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
         <button className="icon-btn" onClick={() => setInfoOpen(true)} aria-label="Infos"><Info size={21} /></button>
       </header>
 
-      <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-3 py-2" onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; }}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      {bg && <Backdrop bg={bg} />}
+      <div ref={box} className="relative min-h-0 flex-1 overflow-y-auto px-3 py-2" onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; }}
         onClick={() => setSelected(null)}>
         {hasMore && <button className="btn btn-ghost mx-auto mb-3 !min-h-9 text-sm" onClick={loadOlder}>Messages précédents</button>}
         {!msgs.length && <p className="py-10 text-center text-sm" style={{ color: "var(--mute)" }}>Aucun message. Écris le premier !</p>}
@@ -234,11 +256,15 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
           })}
         </div>
       </div>
+      </div>
       {error && <p className="shrink-0 px-4 py-1 text-xs font-semibold" style={{ color: "var(--bad)" }}>{error}</p>}
-      <Composer onText={(t) => sendText(t)} onVoice={(b, mime, ms) => sendVoice(b, mime, ms)} />
+      <Composer onText={(t) => sendText(t)} onVoice={(b, mime, ms) => sendVoice(b, mime, ms)}
+        onCreate={(k) => router.push(k === "quiz" ? `/create?from=${id}` : `/defis/new?from=${id}`)} />
       {infoOpen && <ConvInfo convId={id} kind={conv.kind} title={conv.title} members={members} me={me} onClose={() => setInfoOpen(false)}
         onChanged={() => { loadMembers(); supabase.from("conversations").select("id,kind,title").eq("id", id).maybeSingle<Conv>().then(({ data }) => data && setConv(data)); }}
-        onLeft={() => router.replace("/messages")} />}
+        onLeft={() => router.replace("/messages")} onBackground={() => { setInfoOpen(false); setPickBg(true); }} />}
+      {pickBg && <BackgroundPicker convId={id} uid={me} current={bg} onClose={() => setPickBg(false)} onChange={(b) => { setBg(b); cacheBg(me, id, b); }} />}
+      {share && <SharePrompt convId={id} target={share} onClose={() => { setShare(null); router.replace(`/messages/${id}`); }} />}
     </>
   );
 }

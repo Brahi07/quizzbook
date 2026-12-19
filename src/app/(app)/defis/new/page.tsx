@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Plus, Search } from "lucide-react";
@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase/client";
 import { getUid } from "@/lib/session";
 import { Loading, PageHeader } from "@/components/ui";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type QuizLite = { id: string; title: string; category: string; question_count: number; creator_id: string };
 const toISO = (v: string) => (v ? new Date(v).toISOString() : null);
 
@@ -21,9 +22,13 @@ export default function NewChallenge() {
   const [starts, setStarts] = useState(""); const [ends, setEnds] = useState("");
   const [attempts, setAttempts] = useState(1);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [origin, setOrigin] = useState<string | null>(null);
+  const lock = useRef(false);
 
   useEffect(() => {
-    const id = new URLSearchParams(location.search).get("quiz");
+    const sp = new URLSearchParams(location.search);
+    const f = sp.get("from"); if (f && UUID.test(f)) setOrigin(f);
+    const id = sp.get("quiz");
     if (!id) { setLoading(false); return; }
     supabase.from("quizzes").select("id,title,category,question_count,creator_id").eq("id", id).eq("status", "published").maybeSingle<QuizLite>()
       .then(({ data }) => { if (data) { setQuiz(data); setTitle(`Défi : ${data.title}`.slice(0, 80)); } else setError("Ce quiz n'est pas disponible (il doit être publié)."); setLoading(false); });
@@ -50,11 +55,12 @@ export default function NewChallenge() {
     const s = toISO(starts), en = toISO(ends);
     if (en && new Date(en).getTime() <= Date.now()) return setError("La date de fin doit être dans le futur.");
     if (s && en && new Date(en) <= new Date(s)) return setError("La fin doit être après le début.");
-    setBusy(true);
+    if (lock.current) return;
+    lock.current = true; setBusy(true);
     const { data, error } = await supabase.rpc("create_challenge", { p_quiz: quiz.id, p_title: title, p_description: desc, p_visibility: visibility, p_starts: s, p_ends: en, p_max_attempts: attempts });
-    setBusy(false);
-    if (error) return setError(error.message);
-    router.replace(`/defis/${data as string}`);
+    if (error) { lock.current = false; setBusy(false); return setError(error.message); }
+    // Créé depuis une conversation : on y retourne pour proposer le partage ; sinon page du défi.
+    router.replace(origin ? `/messages/${origin}?share=challenge:${data as string}` : `/defis/${data as string}`);
   }
 
   return (
@@ -76,7 +82,7 @@ export default function NewChallenge() {
               </button>
             ))}
             {!results.length && <p className="text-sm" style={{ color: "var(--mute)" }}>{term.trim().length >= 2 ? "Aucun quiz trouvé." : "Tu n'as pas encore publié de quiz."}</p>}
-            <Link href="/create" className="btn btn-ghost">Créer un nouveau quiz</Link>
+            <Link href={`/create?then=challenge${origin ? `&from=${origin}` : ""}`} className="btn btn-ghost">Créer un nouveau quiz</Link>
             {error && <p className="text-sm font-semibold" style={{ color: "var(--bad)" }}>{error}</p>}
           </div>
         ) : (

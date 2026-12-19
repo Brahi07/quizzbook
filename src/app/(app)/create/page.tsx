@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
@@ -8,8 +8,12 @@ import { confirmDialog } from "@/components/ui/Dialog";
 import { PageHeader } from "@/components/ui";
 import { getUid } from "@/lib/session";
 import { compressImage } from "@/lib/image";
+import ThemePicker from "@/components/ThemePicker";
+import { type ThemeId, isTheme } from "@/lib/quiz-themes";
 
 type QDraft = { key: string; text: string; explanation: string; answers: string[]; correct: number };
+const DRAFT = "qb:create-draft:v1";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const blank = (): QDraft => ({ key: crypto.randomUUID(), text: "", explanation: "", answers: ["", "", "", ""], correct: 0 });
 
 export default function Create() {
@@ -17,6 +21,11 @@ export default function Create() {
   const [title, setTitle] = useState(""); const [description, setDescription] = useState("");
   const [category, setCategory] = useState(CATEGORIES[0]); const [difficulty, setDifficulty] = useState("moyen");
   const [timed, setTimed] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>("default");
+  const [origin, setOrigin] = useState<string | null>(null); // conversation d'où l'on vient
+  const [then, setThen] = useState<"challenge" | null>(null); // « créer un défi à partir d'un nouveau quiz »
+  const [restored, setRestored] = useState(false);
+  const submitting = useRef(false); const succeeded = useRef(false); const hydrated = useRef(false);
   const [bgFile, setBgFile] = useState<File | null>(null);
   const [bgPreview, setBgPreview] = useState<string | null>(null);
   const [qs, setQs] = useState<QDraft[]>([blank()]);
@@ -30,6 +39,39 @@ export default function Create() {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
   const [aiDone, setAiDone] = useState(false);
+
+  // Origine + brouillon : rien n'est perdu si l'on quitte la page (conversation, retour arrière, rechargement).
+  useEffect(() => {
+    const sp = new URLSearchParams(location.search);
+    const f = sp.get("from"); if (f && UUID.test(f)) setOrigin(f);
+    if (sp.get("then") === "challenge") setThen("challenge");
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null");
+      if (d && Array.isArray(d.qs) && d.qs.length && d.qs.every((q: QDraft) => q && typeof q.key === "string" && Array.isArray(q.answers)) && (d.title || d.qs.some((q: QDraft) => q.text))) {
+        setTitle(String(d.title ?? "")); setDescription(String(d.description ?? ""));
+        if (CATEGORIES.includes(d.category)) setCategory(d.category);
+        if (["facile", "moyen", "difficile"].includes(d.difficulty)) setDifficulty(d.difficulty);
+        setTimed(!!d.timed); if (isTheme(d.theme)) setTheme(d.theme);
+        setQs(d.qs); setRestored(true);
+      }
+    } catch { /* brouillon illisible : on repart de zéro */ }
+    hydrated.current = true;
+  }, []);
+  useEffect(() => {
+    if (!hydrated.current || succeeded.current) return;
+    const t = setTimeout(() => {
+      try {
+        if (title.trim() || qs.some((q) => q.text.trim())) localStorage.setItem(DRAFT, JSON.stringify({ title, description, category, difficulty, timed, theme, qs }));
+        else localStorage.removeItem(DRAFT);
+      } catch { /* stockage indisponible */ }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [title, description, category, difficulty, timed, theme, qs]);
+
+  function resetDraft() {
+    try { localStorage.removeItem(DRAFT); } catch { /* ignore */ }
+    setTitle(""); setDescription(""); setCategory(CATEGORIES[0]); setDifficulty("moyen"); setTimed(false); setTheme("default"); setQs([blank()]); setRestored(false);
+  }
 
   useEffect(() => {
     if (!bgFile) { setBgPreview(null); return; }
@@ -94,6 +136,13 @@ export default function Create() {
   }
 
   async function save(publish: boolean) {
+    // Verrou : un double appui ne peut jamais publier deux fois le même quiz.
+    if (submitting.current) return;
+    submitting.current = true;
+    try { await saveInner(publish); } finally { if (!succeeded.current) submitting.current = false; }
+  }
+
+  async function saveInner(publish: boolean) {
     const v = validate(publish); if (v) return setError(v);
     setBusy(true); setError("");
     const uid = await getUid();
@@ -114,7 +163,7 @@ export default function Create() {
       setError(msg); setBusy(false);
     };
 
-    const { error: e1 } = await supabase.from("quizzes").insert({ id: quizId, creator_id: uid, title: title.trim(), description: description.trim() || null, category, difficulty, timed, bg_image_path: bgPath });
+    const { error: e1 } = await supabase.from("quizzes").insert({ id: quizId, creator_id: uid, title: title.trim(), description: description.trim() || null, category, difficulty, timed, bg_image_path: bgPath, theme });
     if (e1) return fail(e1.message);
 
     const valid = qs.filter((q) => q.text.trim());
@@ -137,17 +186,29 @@ export default function Create() {
 
     if (publish) {
       const { error } = await supabase.rpc("publish_quiz", { p_quiz_id: quizId });
-      if (error) { setBusy(false); return setError(error.message); }
-      router.push(`/quiz/${quizId}`);
-    } else { router.push("/profile"); }
+      if (error) return fail(error.message); // rien n'est laissé à moitié : on peut réessayer sans doublon
+    }
+    succeeded.current = true;
+    try { localStorage.removeItem(DRAFT); } catch { /* ignore */ }
+    if (publish) {
+      router.push(then === "challenge" ? `/defis/new?quiz=${quizId}${origin ? `&from=${origin}` : ""}`
+        : origin ? `/messages/${origin}?share=quiz:${quizId}` : `/quiz/${quizId}`);
+    } else router.push(origin ? `/messages/${origin}` : "/profile");
     router.refresh();
   }
 
   return (
     <>
-    <PageHeader title="Créer un quiz" />
+    <PageHeader title="Créer un quiz" back={!!origin || !!then} />
     <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-8">
 
+      {restored && (
+        <div className="card mb-4 flex items-center gap-3 !p-3 text-sm" role="status">
+          <span className="flex-1">Ton brouillon a été restauré.</span>
+          <button className="font-semibold underline" onClick={resetDraft}>Recommencer</button>
+        </div>
+      )}
+      {(origin || then) && <p className="mb-4 text-sm" style={{ color: "var(--mute)" }}>{then === "challenge" ? "Après la publication, tu pourras lancer un défi avec ce quiz." : "Après la publication, tu pourras le partager dans la conversation d'où tu viens."}</p>}
       <div className="card mb-5">
         <button className="flex min-h-9 w-full items-center justify-between font-bold" aria-expanded={aiOpen} onClick={() => setAiOpen(!aiOpen)}><span className="flex items-center gap-2"><Sparkles size={18} style={{ color: "var(--brand-ink)" }} />Générer avec l&apos;IA</span><span className="text-xs" style={{ color: "var(--mute)" }}>{aiOpen ? "Masquer" : "Afficher"}</span></button>
         {aiOpen && (
@@ -196,6 +257,8 @@ export default function Create() {
         </div>
       </div>
 
+      <div className="mt-5"><ThemePicker value={theme} onChange={setTheme} title={title} /></div>
+
       <div className="mt-6 flex flex-col gap-4">
         {qs.map((q, idx) => (
           <div key={q.key} className="pop card">
@@ -224,6 +287,7 @@ export default function Create() {
 
       {error && <p className="mt-4 text-sm" style={{ color: "var(--bad)" }}>{error}</p>}
       <div className="mt-6 flex gap-2">
+        {origin && <button className="btn btn-ghost" disabled={busy} onClick={() => router.push(`/messages/${origin}`)}>Annuler</button>}
         <button className="btn btn-ghost flex-1" disabled={busy} onClick={() => save(false)}>Brouillon</button>
         <button className="btn btn-brand flex-1" disabled={busy} onClick={() => save(true)}>{busy ? "…" : "Publier"}</button>
       </div>

@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase/client";
 import { Avatar, Loading } from "@/components/ui";
 import type { ConversationItem } from "@/lib/chat";
 import { convName } from "@/lib/chat";
+import { play } from "@/lib/sounds";
 
 /** Envoie un quiz ou un défi dans une conversation sous forme de carte interactive. */
 export default function ShareToChat({ kind, id, title, onClose }: { kind: "quiz" | "challenge"; id: string; title: string; onClose: () => void }) {
@@ -25,7 +26,7 @@ export default function ShareToChat({ kind, id, title, onClose }: { kind: "quiz"
       p_quiz: kind === "quiz" ? id : null, p_challenge: kind === "challenge" ? id : null,
     });
     setBusy(null);
-    if (error) setErr(error.message); else setSent((s) => new Set(s).add(c.id));
+    if (error) setErr(error.message); else { play("message_out"); setSent((s) => new Set(s).add(c.id)); }
   }
 
   return (

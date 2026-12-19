@@ -54,3 +54,7 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
 .no-scrollbar::-webkit-scrollbar { display: none; }
 @keyframes grow { from { width: 0 } to { width: 100% } }
 @media (prefers-reduced-motion: reduce) { .pop, .shake { animation: none; } }
+
+/* Voile des arrière-plans de discussion : garde les bulles et les dates lisibles, en clair comme en sombre. */
+.chat-veil { background: rgba(255,255,255,.84); }
+:root[data-theme="dark"] .chat-veil { background: rgba(12,21,29,.84); }
