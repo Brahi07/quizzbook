@@ -3,9 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Brain, Check, CheckCheck, Clock, Pause, Play, Trophy } from "lucide-react";
 import { type Msg } from "@/lib/chat";
-import { fmtDuration } from "@/lib/challenges";
+import { PHASE_LABEL, fmtDate, fmtDuration, phase } from "@/lib/challenges";
+import { themeName, themeStyle } from "@/lib/quiz-themes";
 
-export type Info = { quizzes: Record<string, { title: string; question_count: number; category: string }>; challenges: Record<string, { title: string; visibility: string }> };
+type Creator = { username: string } | null;
+export type Info = {
+  quizzes: Record<string, { title: string; question_count: number; category: string; difficulty?: string; theme?: string; profiles?: Creator }>;
+  challenges: Record<string, { title: string; visibility: string; starts_at?: string; ends_at?: string | null; participant_count?: number; profiles?: Creator; quizzes?: { theme?: string; question_count?: number } | null }>;
+};
 export type Ticks = "pending" | "sent" | "delivered" | "read";
 
 function Voice({ url, ms }: { url: string | null; ms: number }) {
@@ -38,6 +43,8 @@ export default function Bubble({ m, mine, name, showName, ticks, voiceUrl, info,
   const deleted = !!m.deleted_at;
   const q = m.quiz_id ? info.quizzes[m.quiz_id] : null;
   const ch = m.challenge_id ? info.challenges[m.challenge_id] : null;
+  const ts = q ? themeStyle(q.theme) : undefined;
+  const cs = ch ? themeStyle(ch.quizzes?.theme) : undefined;
   return (
     <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
       <div className="max-w-[82%]">
@@ -49,18 +56,19 @@ export default function Bubble({ m, mine, name, showName, ticks, voiceUrl, info,
               {m.kind === "text" && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
               {m.kind === "voice" && <Voice url={voiceUrl} ms={m.duration_ms ?? 0} />}
               {m.kind === "quiz" && (
-                <div className="flex min-w-48 flex-col gap-2">
-                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase" style={{ color: "var(--brand-ink)" }}><Brain size={14} />Quiz</p>
-                  <p className="break-words font-bold">{q?.title ?? "Quiz indisponible"}</p>
-                  {q && <p className="text-xs" style={{ color: "var(--mute)" }}>{q.category} · {q.question_count} question{q.question_count > 1 ? "s" : ""}</p>}
-                  {q && m.quiz_id && <Link href={`/quiz/${m.quiz_id}`} className="btn btn-brand !min-h-9 text-sm" onClick={(e) => e.stopPropagation()}>Jouer</Link>}
+                <div className="flex min-w-52 flex-col gap-2 overflow-hidden rounded-xl p-3" style={ts ?? { background: "var(--bg)", color: "var(--ink)", border: "1px solid var(--line)" }}>
+                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase" style={{ color: ts ? "var(--ink)" : "var(--brand-ink)" }}><Brain size={14} />Quiz · {themeName(q?.theme)}</p>
+                  <p className="break-words text-base font-extrabold leading-snug">{q?.title ?? "Quiz indisponible"}</p>
+                  {q && <p className="text-xs" style={{ color: "var(--mute)" }}>Par {q.profiles?.username ?? "?"} · {q.question_count} question{q.question_count > 1 ? "s" : ""}{q.difficulty && <> · <span className="capitalize">{q.difficulty}</span></>}</p>}
+                  {q && m.quiz_id && <Link href={`/quiz/${m.quiz_id}`} className={`btn !min-h-9 text-sm ${ts ? "" : "btn-brand"}`} style={ts ? { background: "#fff", color: "#172B3A" } : undefined} onClick={(e) => e.stopPropagation()}>Jouer au quiz</Link>}
                 </div>
               )}
               {m.kind === "challenge" && (
-                <div className="flex min-w-48 flex-col gap-2">
-                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase" style={{ color: "var(--brand-ink)" }}><Trophy size={14} />Défi</p>
-                  <p className="break-words font-bold">{ch?.title ?? "Défi"}</p>
-                  {m.challenge_id && <Link href={`/defis/${m.challenge_id}`} className="btn btn-brand !min-h-9 text-sm" onClick={(e) => e.stopPropagation()}>Voir le défi</Link>}
+                <div className="flex min-w-52 flex-col gap-2 overflow-hidden rounded-xl p-3" style={cs ?? { background: "var(--bg)", color: "var(--ink)", border: "1px solid var(--line)" }}>
+                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase" style={{ color: cs ? "var(--ink)" : "var(--brand-ink)" }}><Trophy size={14} />Défi{ch?.starts_at ? ` · ${PHASE_LABEL[phase({ starts_at: ch.starts_at, ends_at: ch.ends_at ?? null })]}` : ""}</p>
+                  <p className="break-words text-base font-extrabold leading-snug">{ch?.title ?? "Défi"}</p>
+                  {ch && <p className="text-xs" style={{ color: "var(--mute)" }}>Par {ch.profiles?.username ?? "?"} · {ch.visibility === "public" ? "Public" : "Sur invitation"}{ch.quizzes?.question_count ? ` · ${ch.quizzes.question_count} questions` : ""}{typeof ch.participant_count === "number" ? ` · ${ch.participant_count} participant${ch.participant_count > 1 ? "s" : ""}` : ""}{ch.ends_at ? ` · jusqu'au ${fmtDate(ch.ends_at)}` : ""}</p>}
+                  {m.challenge_id && <Link href={`/defis/${m.challenge_id}`} className={`btn !min-h-9 text-sm ${cs ? "" : "btn-brand"}`} style={cs ? { background: "#fff", color: "#172B3A" } : undefined} onClick={(e) => e.stopPropagation()}>Participer au défi</Link>}
                 </div>
               )}
             </>

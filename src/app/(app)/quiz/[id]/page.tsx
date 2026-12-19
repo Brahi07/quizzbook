@@ -7,6 +7,7 @@ import { Loading } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 import { loadSounds, play } from "@/lib/sounds";
 import { publicBgUrl } from "@/lib/media";
+import { answerStyle, rightBadge, themeStyle, wrongBadge } from "@/lib/quiz-themes";
 import ShareToChat from "@/components/ShareToChat";
 
 type Q = { id: string; position: number; text: string; quiz_answers: { id: string; position: number; text: string }[] };
@@ -19,6 +20,7 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   const { attempt: attemptParam, challenge: challengeParam } = use(searchParams);
   const [title, setTitle] = useState(""); const [bg, setBg] = useState<string | null>(null); const [sending, setSending] = useState(false); const [qs, setQs] = useState<Q[]>([]);
   const [i, setI] = useState(0);
+  const [theme, setTheme] = useState("default");
   const [locked, setLocked] = useState<Record<string, Locked>>({});
   const [attempt, setAttempt] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -29,9 +31,9 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
 
   async function init() {
     setError(""); setResult(null); setI(0); setLocked({}); finishing.current = false;
-    const { data: quiz, error: e1 } = await supabase.from("quizzes").select("title,bg_image_path").eq("id", id).single();
+    const { data: quiz, error: e1 } = await supabase.from("quizzes").select("title,bg_image_path,theme").eq("id", id).single();
     if (e1 || !quiz) return setError("Quiz introuvable.");
-    setTitle(quiz.title); setBg(publicBgUrl(quiz.bg_image_path));
+    setTitle(quiz.title); setBg(publicBgUrl(quiz.bg_image_path)); setTheme(quiz.theme ?? "default");
     const { data, error: e2 } = await supabase.from("quiz_questions").select("id,position,text,quiz_answers(id,position,text)").eq("quiz_id", id).order("position").returns<Q[]>();
     if (e2 || !data) return setError("Impossible de charger les questions.");
     const questions = data.map((q) => ({ ...q, quiz_answers: [...q.quiz_answers].sort((a, b) => a.position - b.position) }));
@@ -71,7 +73,8 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
     if (!attempt || finishing.current) return;
     finishing.current = true; setBusy(true);
     const { data, error } = await supabase.rpc("submit_attempt", { p_attempt_id: attempt, p_answers: [] });
-    if (error) { setError(error.message); finishing.current = false; } else setResult(data as Result);
+    if (error) { setError(error.message); finishing.current = false; }
+    else { const r = data as Result; play(r.new_record ? "record" : "finish"); setResult(r); }
     setBusy(false);
   }
 
@@ -82,9 +85,10 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
     setBusy(false);
     if (error) return setError(error.message);
     const r = data as { is_correct: boolean; correct_answer_id: string };
-    setLocked((l) => ({ ...l, [q.id]: { answer_id: answerId, is_correct: r.is_correct, correct_answer_id: r.correct_answer_id } }));
+    // Couleur et son partent du même événement, dans le même instant : le son est déjà en mémoire.
     play(r.is_correct ? "correct" : "wrong");
-    // Question suivante automatiquement ; à la dernière, le score est calculé par le serveur.
+    setLocked((l) => ({ ...l, [q.id]: { answer_id: answerId, is_correct: r.is_correct, correct_answer_id: r.correct_answer_id } }));
+    // Pause de lecture du résultat, puis question suivante ; à la dernière, le score est calculé par le serveur.
     setTimeout(() => { if (last) finish(); else { play("swipe"); setI((n) => n + 1); } }, 1000);
   }
 
@@ -138,8 +142,10 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   }
 
   const lk = locked[q.id];
+  const th = bg ? undefined : themeStyle(theme);
+  const over = !!bg || !!th;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-3" style={bg ? { color: "#fff" } : undefined}
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-3" style={bg ? { color: "#fff" } : th}
       onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
       onTouchEnd={(e) => { const dx = e.changedTouches[0].clientX - touch.current; if (dx < -60) next(); else if (dx > 60) prev(); }}>
       {bg && (
@@ -165,10 +171,10 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
               return (
                 <button key={a.id} onClick={() => choose(a.id)} disabled={!!lk || busy}
                   className={`flex min-h-[52px] items-center justify-between gap-2 rounded-xl px-4 py-3 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${isWrong ? "shake" : ""}`}
-                  style={{ background: isRight ? "var(--ok-soft)" : isWrong ? "var(--bad-soft)" : bg ? "rgba(255,255,255,.92)" : "var(--card)", color: bg || isRight || isWrong ? "#172B3A" : undefined, border: `1.5px solid ${isRight ? "var(--ok)" : isWrong ? "var(--bad)" : bg ? "transparent" : "var(--line)"}`, opacity: lk && !isRight && !picked ? 0.55 : 1 }}>
+                  style={answerStyle(over, isRight ? "right" : isWrong ? "wrong" : lk && !picked ? "dim" : "idle")}>
                   <span className="min-w-0 break-words">{a.text}</span>
-                  {isRight && <Check size={19} className="shrink-0" style={{ color: "var(--ok)" }} />}
-                  {isWrong && <X size={19} className="shrink-0" style={{ color: "var(--bad)" }} />}
+                  {isRight && <Check size={19} className="shrink-0" style={{ color: rightBadge(over) }} />}
+                  {isWrong && <X size={19} className="shrink-0" style={{ color: wrongBadge(over) }} />}
                 </button>
               );
             })}

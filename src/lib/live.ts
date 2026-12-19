@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { getUid } from "@/lib/session";
+import { play } from "@/lib/sounds";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 // État temps réel partagé : personnes en ligne (présence) et messages non lus (pastille de la barre du bas).
@@ -42,7 +43,7 @@ export async function startLive() {
 
   const feed = supabase.channel("qb-inbox")
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
-      if ((p.new as { sender_id?: string }).sender_id !== uid) supabase.rpc("mark_delivered").then(() => {});
+      if ((p.new as { sender_id?: string }).sender_id !== uid) { play("message_in"); supabase.rpc("mark_delivered").then(() => {}); }
       refreshUnread(); msgSubs.forEach((f) => f());
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "conversation_members" }, () => { refreshUnread(); msgSubs.forEach((f) => f()); })

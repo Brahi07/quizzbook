@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { Globe, Lock, Users } from "lucide-react";
+import { themeStyle } from "@/lib/quiz-themes";
 import { type Challenge, PHASE_LABEL, fmtDate, phase } from "@/lib/challenges";
 
 export default function ChallengeCard({ c }: { c: Challenge }) {
   const ph = phase(c);
   return (
-    <Link href={`/defis/${c.id}`} className="card block active:scale-[.99]">
+    <Link href={`/defis/${c.id}`} className="card block active:scale-[.99]" style={themeStyle(c.quizzes?.theme)}>
       <div className="flex items-start gap-2">
         <h3 className="min-w-0 flex-1 break-words font-bold leading-snug">{c.title}</h3>
         <span className={`chip shrink-0 ${ph === "live" ? "chip-brand" : ""}`}>{PHASE_LABEL[ph]}</span>

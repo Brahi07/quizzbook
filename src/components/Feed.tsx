@@ -9,6 +9,7 @@ import { isMuted, loadSounds, play, setMuted } from "@/lib/sounds";
 import { cacheGet, cacheSet } from "@/lib/cache";
 import { getUid } from "@/lib/session";
 import { preloadImage, publicBgUrl } from "@/lib/media";
+import { VALID, answerStyle, rightBadge, themeStyle, wrongBadge } from "@/lib/quiz-themes";
 import StoriesRail from "@/components/StoriesRail";
 import InstallButton from "@/components/InstallButton";
 import ShareToChat from "@/components/ShareToChat";
@@ -16,7 +17,7 @@ import { alertDialog } from "@/components/ui/Dialog";
 import { Avatar, EmptyState, Loading, Logo } from "@/components/ui";
 
 const PAGE = 8;
-const COLS = "id,title,description,category,difficulty,question_count,play_count,like_count,comment_count,published_at,creator_id,bg_image_path,profiles:creator_id(username,avatar_url,qb_id),quiz_questions(id,position,text,quiz_answers(id,position,text))";
+const COLS = "id,title,description,category,difficulty,question_count,play_count,like_count,comment_count,published_at,creator_id,bg_image_path,theme,profiles:creator_id(username,avatar_url,qb_id),quiz_questions(id,position,text,quiz_answers(id,position,text))";
 
 type Card = FeedQuiz & { key: string };
 type Result = { picked: string; correct: string; ok: boolean };
@@ -161,9 +162,12 @@ export default function Feed() {
             const answers = [...question.quiz_answers].sort((a, b) => a.position - b.position);
             const isLiked = liked.has(q.id);
             const bg = publicBgUrl(q.bg_image_path);
+            const th = bg ? undefined : themeStyle(q.theme);
+            const over = !!bg || !!th;
             const mute = bg ? "rgba(255,255,255,.8)" : "var(--mute)";
+            const sep = "8px solid rgba(127,127,127,.18)";
             return (
-              <section key={q.key} className="relative flex min-h-full flex-col overflow-hidden px-4 pt-3" style={{ borderBottom: "8px solid var(--card)", color: bg ? "#fff" : undefined }}>
+              <section key={q.key} className="relative flex min-h-full flex-col overflow-hidden px-4 pt-3" style={bg ? { borderBottom: sep, color: "#fff" } : { ...th, borderBottom: sep }}>
                 {bg && (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -195,20 +199,16 @@ export default function Feed() {
                         return (
                           <button key={a.id} onClick={() => answer(q, a.id)} disabled={!!res || busyCard === q.key}
                             className={`flex min-h-12 items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${wrong ? "shake" : ""}`}
-                            style={{
-                              background: right ? "var(--ok-soft)" : wrong ? "var(--bad-soft)" : bg ? "rgba(255,255,255,.92)" : "var(--card)",
-                              color: bg || right || wrong ? "#172B3A" : undefined,
-                              border: `1.5px solid ${right ? "var(--ok)" : wrong ? "var(--bad)" : bg ? "transparent" : "var(--line)"}`,
-                            }}>
+                            style={answerStyle(over, right ? "right" : wrong ? "wrong" : "idle")}>
                             <span className="min-w-0 break-words">{a.text}</span>
-                            {right && <Check size={18} className="shrink-0" style={{ color: "var(--ok)" }} />}
-                            {wrong && <X size={18} className="shrink-0" style={{ color: "var(--bad)" }} />}
+                            {right && <Check size={18} className="shrink-0" style={{ color: rightBadge(over) }} />}
+                            {wrong && <X size={18} className="shrink-0" style={{ color: wrongBadge(over) }} />}
                           </button>
                         );
                       })}
                     </div>
-                    {cardError[q.key] && <p className="rounded-lg px-2 py-1 text-sm font-semibold" style={{ color: "var(--bad)", background: bg ? "rgba(255,255,255,.92)" : undefined }}>{cardError[q.key]}</p>}
-                    {res && <p className="pop text-sm font-bold" style={{ color: bg ? "#fff" : res.ok ? "var(--ok)" : "var(--bad)" }}>{res.ok ? "Bonne réponse ! On continue…" : "Raté ! On continue…"}</p>}
+                    {cardError[q.key] && <p className="rounded-lg px-2 py-1 text-sm font-semibold" style={{ color: over ? VALID.wrongInk : "var(--bad)", background: over ? "rgba(255,255,255,.95)" : undefined }}>{cardError[q.key]}</p>}
+                    {res && <p className="pop w-fit rounded-lg px-2 py-1 text-sm font-bold" style={over ? { background: res.ok ? VALID.rightBg : VALID.wrongBg, color: res.ok ? VALID.rightInk : VALID.wrongInk } : { color: res.ok ? "var(--ok)" : "var(--bad)" }}>{res.ok ? "Bonne réponse ! On continue…" : "Raté ! On continue…"}</p>}
                   </div>
 
                   <div className="flex items-center gap-1 py-1.5" style={{ borderTop: `1px solid ${bg ? "rgba(255,255,255,.3)" : "var(--line)"}` }}>

@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Mic, Send, Trash2 } from "lucide-react";
+import { Brain, Mic, Plus, Send, Trash2, Trophy } from "lucide-react";
 
 const MAX_MS = 120_000;
 const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 
-export default function Composer({ onText, onVoice, disabled }: {
-  onText: (t: string) => void; onVoice: (b: Blob, mime: string, ms: number) => void; disabled?: string;
+export default function Composer({ onText, onVoice, onCreate, disabled }: {
+  onText: (t: string) => void; onVoice: (b: Blob, mime: string, ms: number) => void; onCreate?: (k: "quiz" | "challenge") => void; disabled?: string;
 }) {
+  const [menu, setMenu] = useState(false);
   const [text, setText] = useState("");
   const [rec, setRec] = useState(false);
   const [secs, setSecs] = useState(0);
@@ -66,6 +67,22 @@ export default function Composer({ onText, onVoice, disabled }: {
         </div>
       ) : (
         <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          {onCreate && (
+            <div className="relative shrink-0">
+              <button type="button" className="icon-btn !h-11 !w-11" style={{ background: "var(--card)", border: "1px solid var(--line)" }} aria-label="Créer un quiz ou un défi" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+                <Plus size={22} className={`transition-transform ${menu ? "rotate-45" : ""}`} />
+              </button>
+              {menu && (
+                <>
+                  <button type="button" className="fixed inset-0 z-10 cursor-default" aria-label="Fermer le menu" tabIndex={-1} onClick={() => setMenu(false)} />
+                  <div role="menu" className="pop absolute bottom-[52px] left-0 z-20 w-52 overflow-hidden rounded-xl p-1" style={{ background: "var(--bg)", border: "1px solid var(--line)", boxShadow: "0 2px 8px rgba(0,0,0,.12)" }}>
+                    <button type="button" role="menuitem" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] font-semibold active:bg-[var(--card)]" onClick={() => { setMenu(false); onCreate("quiz"); }}><Brain size={19} style={{ color: "var(--brand-ink)" }} />Créer un quiz</button>
+                    <button type="button" role="menuitem" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] font-semibold active:bg-[var(--card)]" onClick={() => { setMenu(false); onCreate("challenge"); }}><Trophy size={19} style={{ color: "var(--brand-ink)" }} />Créer un défi</button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           <textarea className="field max-h-32 min-h-11 flex-1 resize-none !py-2.5" rows={1} placeholder="Message" value={text} maxLength={4000} aria-label="Message"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); } }} />

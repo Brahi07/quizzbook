@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { Crown, Globe, Lock, Play, Send, Share2, Trash2, UserPlus, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { getUid } from "@/lib/session";
+import { play } from "@/lib/sounds";
+import { themeStyle } from "@/lib/quiz-themes";
 import { CH_COLS, type Challenge, PHASE_LABEL, type Row, fmtDate, fmtDuration, phase } from "@/lib/challenges";
 import UserSearch, { type FoundUser } from "@/components/UserSearch";
 import ShareToChat from "@/components/ShareToChat";
@@ -34,7 +36,13 @@ export default function ChallengePage({ params }: { params: Promise<{ id: string
     if (!data) return;
     const [st, lb] = await Promise.all([supabase.rpc("my_challenge_state", { p_challenge: id }), supabase.rpc("challenge_leaderboard", { p_challenge: id })]);
     if (st.data) setState(st.data as State);
-    setBoard((lb.data as Row[]) ?? []);
+    const rows = (lb.data as Row[]) ?? [];
+    setBoard(rows);
+    // Défi terminé auquel j'ai participé : son de réussite (1re place) ou de fin, une seule fois par défi.
+    const mine = uid ? rows.find((r) => r.user_id === uid) : undefined;
+    if (mine && phase(data) === "ended") {
+      try { const k = `qb-chsound:${id}`; if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); play(mine.rank === 1 ? "challenge_win" : "challenge_lose"); } } catch { /* stockage indisponible */ }
+    }
   }, [id]);
   useEffect(() => { load(); }, [load]);
 
@@ -91,7 +99,7 @@ export default function ChallengePage({ params }: { params: Promise<{ id: string
         <button className="icon-btn" onClick={() => setSending(true)} aria-label="Envoyer dans un chat"><Send size={20} /></button>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-8">
-        <div className="card">
+        <div className="card" style={themeStyle(c.quizzes?.theme)}>
           <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 break-words text-xl font-extrabold leading-snug">{c.title}</h2><span className={`chip shrink-0 ${ph === "live" ? "chip-brand" : ""}`}>{PHASE_LABEL[ph]}</span></div>
           {c.description && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{c.description}</p>}
           <p className="mt-2 text-sm" style={{ color: "var(--mute)" }}>Quiz : <b style={{ color: "var(--ink)" }}>{c.quizzes?.title ?? "indisponible"}</b> ({c.quizzes?.question_count ?? "?"} questions)</p>

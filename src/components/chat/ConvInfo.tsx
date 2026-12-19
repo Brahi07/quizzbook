@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Ban, LogOut, Pencil, ShieldCheck, UserMinus, UserPlus, X } from "lucide-react";
+import { Ban, ImageIcon, LogOut, Pencil, ShieldCheck, UserMinus, UserPlus, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { Member } from "@/lib/chat";
 import UserSearch, { type FoundUser } from "@/components/UserSearch";
@@ -8,9 +8,9 @@ import { confirmDialog, promptDialog } from "@/components/ui/Dialog";
 import { Avatar } from "@/components/ui";
 
 /** Fenêtre d'infos : membres et rôles d'un groupe, ou blocage d'une personne en discussion privée. */
-export default function ConvInfo({ convId, kind, title, members, me, onClose, onChanged, onLeft }: {
+export default function ConvInfo({ convId, kind, title, members, me, onClose, onChanged, onLeft, onBackground }: {
   convId: string; kind: "direct" | "group"; title: string | null; members: Member[]; me: string;
-  onClose: () => void; onChanged: () => void; onLeft: () => void;
+  onClose: () => void; onChanged: () => void; onLeft: () => void; onBackground: () => void;
 }) {
   const other = members.find((m) => m.user_id !== me);
   const isAdmin = members.find((m) => m.user_id === me)?.role === "admin";
@@ -61,6 +61,7 @@ export default function ConvInfo({ convId, kind, title, members, me, onClose, on
         </div>
         {err && <p className="mt-2 text-sm font-semibold" style={{ color: "var(--bad)" }}>{err}</p>}
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
+          <button className="btn btn-ghost mb-3 w-full" onClick={onBackground}><ImageIcon size={18} />Arrière-plan de la discussion</button>
           {kind === "group" ? (
             <>
               <p className="mb-1 text-xs font-semibold" style={{ color: "var(--mute)" }}>{members.length} membre{members.length > 1 ? "s" : ""}</p>

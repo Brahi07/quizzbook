@@ -2,10 +2,10 @@ export type Challenge = {
   id: string; creator_id: string; quiz_id: string; title: string; description: string | null;
   visibility: "public" | "invite"; starts_at: string; ends_at: string | null; max_attempts: number;
   participant_count: number; created_at: string;
-  quizzes: { title: string; question_count: number; category: string } | null;
+  quizzes: { title: string; question_count: number; category: string; theme?: string } | null;
   profiles: { username: string; avatar_url: string | null } | null;
 };
-export const CH_COLS = "id,creator_id,quiz_id,title,description,visibility,starts_at,ends_at,max_attempts,participant_count,created_at,quizzes:quiz_id(title,question_count,category),profiles:creator_id(username,avatar_url)";
+export const CH_COLS = "id,creator_id,quiz_id,title,description,visibility,starts_at,ends_at,max_attempts,participant_count,created_at,quizzes:quiz_id(title,question_count,category,theme),profiles:creator_id(username,avatar_url)";
 
 export type ChPhase = "upcoming" | "live" | "ended";
 export function phase(c: Pick<Challenge, "starts_at" | "ends_at">, now = Date.now()): ChPhase {
