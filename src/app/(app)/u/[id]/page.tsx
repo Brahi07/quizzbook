@@ -7,7 +7,7 @@ import { getUid } from "@/lib/session";
 import { promptDialog, alertDialog } from "@/components/ui/Dialog";
 import { supabase } from "@/lib/supabase/client";
 
-type P = { id: string; username: string; qb_id: string; bio: string | null };
+type P = { id: string; username: string; qb_id: string; bio: string | null; avatar_url: string | null };
 type Q = { id: string; title: string; category: string; play_count: number; like_count: number };
 
 export default function UserPage({ params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +26,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
       const uid = await getUid(); const user = uid ? { id: uid } : null;
       setMe(user?.id ?? null);
       const [pr, qz, fr, fg, mine] = await Promise.all([
-        supabase.from("profiles").select("id,username,qb_id,bio").eq("id", id).maybeSingle<P>(),
+        supabase.from("profiles").select("id,username,qb_id,bio,avatar_url").eq("id", id).maybeSingle<P>(),
         supabase.from("quizzes").select("id,title,category,play_count,like_count").eq("creator_id", id).eq("status", "published").order("published_at", { ascending: false }).returns<Q[]>(),
         supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", id),
         supabase.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", id),
@@ -61,7 +61,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
       <PageHeader title={p.username} back />
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="pop flex flex-col items-center text-center">
-          <Avatar name={p.username} size={84} />
+          <Avatar name={p.username} url={p.avatar_url} size={84} />
           <h2 className="mt-2 max-w-full break-words text-xl font-extrabold">{p.username}</h2>
           <p className="text-sm" style={{ color: "var(--brand-ink)" }}>{p.qb_id}</p>
           {p.bio && <p className="mt-2 break-words text-sm" style={{ color: "var(--mute)" }}>{p.bio}</p>}

@@ -16,7 +16,7 @@ export type StatusRow = {
   id: string; user_id: string; kind: StatusKind; body: string | null; bg_color: string;
   media_path: string | null; link_url: string | null; quiz_id: string | null;
   visibility: StatusVisibility; created_at: string; expires_at?: string;
-  profiles: { username: string; qb_id: string } | null;
+  profiles: { username: string; qb_id: string; avatar_url?: string | null } | null;
   quizzes: { title: string } | null;
 };
 export const VISIBILITY_LABELS: Record<StatusVisibility, string> = {

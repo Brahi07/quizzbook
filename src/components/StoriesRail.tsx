@@ -10,13 +10,13 @@ import { cacheGet, cacheSet } from "@/lib/cache";
 import { getUid } from "@/lib/session";
 import { peekSigned, preloadImage, preloadVideo, signMany } from "@/lib/media";
 
-const COLS = "id,user_id,kind,body,bg_color,media_path,link_url,quiz_id,visibility,created_at,expires_at,profiles:user_id(username,qb_id),quizzes:quiz_id(title)";
+const COLS = "id,user_id,kind,body,bg_color,media_path,link_url,quiz_id,visibility,created_at,expires_at,profiles:user_id(username,qb_id,avatar_url),quizzes:quiz_id(title)";
 
 function build(rows: StatusRow[], uid: string): Group[] {
   const now = Date.now();
   const map = new Map<string, Group>();
   rows.filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now).forEach((r) => {
-    const g = map.get(r.user_id) ?? { userId: r.user_id, username: r.profiles?.username ?? "?", items: [] };
+    const g = map.get(r.user_id) ?? { userId: r.user_id, username: r.profiles?.username ?? "?", avatarUrl: r.profiles?.avatar_url, items: [] };
     g.items.push(r); map.set(r.user_id, g);
   });
   return [...map.values()].sort((a, b) => (a.userId === uid ? -1 : b.userId === uid ? 1 : 0));
@@ -85,7 +85,7 @@ export default function StoriesRail() {
         <div className="flex w-14 shrink-0 flex-col items-center gap-1 text-[10px]">
           {mine ? (
             <button onClick={() => openGroup(mine)} className="grid h-14 w-14 place-items-center rounded-full border-2" style={{ borderColor: "var(--brand)" }} aria-label="Voir mon statut">
-              <Avatar name={mine.username} size={46} />
+              <Avatar name={mine.username} url={mine.avatarUrl} size={46} />
             </button>
           ) : (
             <Link href="/status/new" className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed" style={{ borderColor: "var(--line)", color: "var(--brand-ink)" }} aria-label="Ajouter un statut"><Plus /></Link>
@@ -96,7 +96,7 @@ export default function StoriesRail() {
         {others.map((g) => (
           <button key={g.userId} onClick={() => openGroup(g)} className="flex w-14 shrink-0 flex-col items-center gap-1 text-[10px]">
             <span className="grid h-14 w-14 place-items-center rounded-full border-2" style={{ borderColor: ring(g) }}>
-              <Avatar name={g.username} size={46} />
+              <Avatar name={g.username} url={g.avatarUrl} size={46} />
             </span>
             <span className="max-w-full truncate">{g.username}</span>
           </button>

@@ -7,7 +7,7 @@ import type { StatusRow } from "@/lib/types";
 import { confirmDialog } from "@/components/ui/Dialog";
 import { peekSigned, preloadImage, preloadVideo, signMany } from "@/lib/media";
 
-export type Group = { userId: string; username: string; items: StatusRow[] };
+export type Group = { userId: string; username: string; avatarUrl?: string | null; items: StatusRow[] };
 const EMOJIS = ["❤️", "😂", "😮", "👏", "🔥"];
 const IMAGE_MS = 10000;
 // Texte : le temps de lire (6 s minimum, 15 s maximum).

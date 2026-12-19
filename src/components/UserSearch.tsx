@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui";
 
-export type FoundUser = { id: string; username: string; qb_id: string };
+export type FoundUser = { id: string; username: string; qb_id: string; avatar_url?: string | null };
 
 export default function UserSearch({ onPick, placeholder = "Pseudo ou identifiant QB-…" }: { onPick: (u: FoundUser) => void; placeholder?: string }) {
   const [q, setQ] = useState("");
@@ -16,7 +16,7 @@ export default function UserSearch({ onPick, placeholder = "Pseudo ou identifian
     if (term.length < 2) { setRes([]); return; }
     setBusy(true);
     const t = setTimeout(async () => {
-      const { data } = await supabase.from("profiles").select("id,username,qb_id")
+      const { data } = await supabase.from("profiles").select("id,username,qb_id,avatar_url")
         .or(`username.ilike.%${term}%,qb_id.ilike.%${term}%`).limit(10).returns<FoundUser[]>();
       setRes(data ?? []); setBusy(false);
     }, 300);
@@ -33,7 +33,7 @@ export default function UserSearch({ onPick, placeholder = "Pseudo ou identifian
         <ul className="mt-2 flex flex-col gap-1">
           {res.map((u) => (
             <li key={u.id}><button type="button" onClick={() => onPick(u)} className="card flex w-full items-center gap-3 !p-2 text-left">
-              <Avatar name={u.username} />
+              <Avatar name={u.username} url={u.avatar_url} />
               <span><b className="block leading-tight">{u.username}</b><span className="text-xs" style={{ color: "var(--accent)" }}>{u.qb_id}</span></span>
             </button></li>
           ))}

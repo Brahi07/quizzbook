@@ -1,12 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Pencil, Search, Settings } from "lucide-react";
+import { Camera, Pencil, Search, Settings, Trash2 } from "lucide-react";
 import { Avatar, Loading, PageHeader } from "@/components/ui";
 import { getUid } from "@/lib/session";
 import { supabase } from "@/lib/supabase/client";
+import { compressImage } from "@/lib/image";
+import { sniffBlob } from "@/lib/filecheck";
+import { confirmDialog } from "@/components/ui/Dialog";
 
-type Profile = { id: string; username: string; qb_id: string; bio: string | null };
+type Profile = { id: string; username: string; qb_id: string; bio: string | null; avatar_url: string | null };
+const AVATAR_MARK = "/storage/v1/object/public/avatars/";
 type MyQuiz = { id: string; title: string; status: string; play_count: number; like_count: number };
 type Rec = { quiz_id: string; best_score: number; best_pct: number; attempts: number; quizzes: { title: string } | null };
 
@@ -18,11 +22,12 @@ export default function ProfilePage() {
   const [tab, setTab] = useState<"quiz" | "records">("quiz");
   const [editing, setEditing] = useState(false); const [name, setName] = useState(""); const [bio, setBio] = useState("");
   const [msg, setMsg] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   async function load() {
     const uid = await getUid(); if (!uid) return; const user = { id: uid };
     const [pr, qz, rc, fr, fg] = await Promise.all([
-      supabase.from("profiles").select("id,username,qb_id,bio").eq("id", user.id).single<Profile>(),
+      supabase.from("profiles").select("id,username,qb_id,bio,avatar_url").eq("id", user.id).single<Profile>(),
       supabase.from("quizzes").select("id,title,status,play_count,like_count").eq("creator_id", user.id).order("created_at", { ascending: false }).returns<MyQuiz[]>(),
       supabase.from("personal_records").select("quiz_id,best_score,best_pct,attempts,quizzes(title)").eq("user_id", user.id).order("updated_at", { ascending: false }).returns<Rec[]>(),
       supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", user.id),
@@ -39,6 +44,42 @@ export default function ProfilePage() {
     if (error) setMsg(error.message); else { setEditing(false); setMsg(""); load(); }
   }
 
+  /** Chemin d'un ancien fichier dans notre bucket (les photos Google ou autres ne sont pas à nous). */
+  const ownPath = (url: string | null) => (url && url.includes(AVATAR_MARK) ? decodeURIComponent(url.split(AVATAR_MARK)[1].split("?")[0]) : null);
+
+  async function changePhoto(file: File | null) {
+    if (!file || !p || photoBusy) return;
+    setMsg(""); setPhotoBusy(true);
+    try {
+      if (!file.type.startsWith("image/") || file.type === "image/gif") throw new Error("Choisis une photo JPEG, PNG ou WebP.");
+      const blob = await compressImage(file, 512, 0.85);
+      const real = await sniffBlob(blob, "image");
+      if (!real || real === "image/gif") throw new Error("Ce fichier n'est pas une vraie photo.");
+      if (blob.size > 2 * 1024 * 1024) throw new Error("Photo trop lourde (2 Mo maximum).");
+      const ext = real === "image/jpeg" ? "jpg" : real === "image/png" ? "png" : "webp";
+      const path = `${p.id}/${Date.now()}.${ext}`;
+      const up = await supabase.storage.from("avatars").upload(path, blob, { contentType: real, upsert: false, cacheControl: "31536000" });
+      if (up.error) throw new Error(`Envoi impossible : ${up.error.message}`);
+      const url = supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+      const { error } = await supabase.from("profiles").update({ avatar_url: url }).eq("id", p.id);
+      if (error) { await supabase.storage.from("avatars").remove([path]); throw new Error(error.message); }
+      const old = ownPath(p.avatar_url);
+      if (old) await supabase.storage.from("avatars").remove([old]);
+      setP({ ...p, avatar_url: url });
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Échec de l'envoi."); }
+    setPhotoBusy(false);
+  }
+
+  async function removePhoto() {
+    if (!p || !p.avatar_url || photoBusy) return;
+    if (!(await confirmDialog({ title: "Retirer ta photo de profil ?", ok: "Retirer", danger: true }))) return;
+    setPhotoBusy(true); setMsg("");
+    const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", p.id);
+    if (error) setMsg(error.message);
+    else { const old = ownPath(p.avatar_url); if (old) await supabase.storage.from("avatars").remove([old]); setP({ ...p, avatar_url: null }); }
+    setPhotoBusy(false);
+  }
+
   if (!p) return <Loading />;
   const empty = (t: string) => <p className="py-8 text-center text-sm" style={{ color: "var(--mute)" }}>{t}</p>;
   return (
@@ -49,7 +90,15 @@ export default function ProfilePage() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="pop flex flex-col items-center text-center">
-          <Avatar name={p.username} size={84} />
+          <div className="relative">
+            <Avatar name={p.username} url={p.avatar_url} size={84} />
+            <label className="absolute -bottom-1 -right-1 grid h-9 w-9 cursor-pointer place-items-center rounded-full shadow" style={{ background: "var(--brand)", color: "var(--on-brand)", opacity: photoBusy ? 0.6 : 1 }} aria-label="Changer ma photo de profil">
+              <Camera size={18} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={photoBusy} onChange={(e) => { changePhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+            </label>
+          </div>
+          {p.avatar_url && <button className="mt-2 flex items-center gap-1 text-xs underline" style={{ color: "var(--mute)" }} onClick={removePhoto} disabled={photoBusy}><Trash2 size={13} />Retirer la photo</button>}
+          {photoBusy && <p role="status" className="mt-1 text-xs" style={{ color: "var(--mute)" }}>Envoi en cours…</p>}
           <h2 className="mt-2 max-w-full break-words text-xl font-extrabold">{p.username}</h2>
           <p className="text-sm" style={{ color: "var(--brand-ink)" }}>{p.qb_id}</p>
           {p.bio && !editing && <p className="mt-2 break-words text-sm" style={{ color: "var(--mute)" }}>{p.bio}</p>}
