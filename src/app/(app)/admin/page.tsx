@@ -1,4 +1,5 @@
 "use client";
+import { sniffBlob } from "@/lib/filecheck";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Lock, Play, Trash2, Upload } from "lucide-react";
@@ -31,11 +32,13 @@ export default function Admin() {
     if (!file) return;
     if (!file.type.startsWith("audio/")) return setMsg("Choisis un fichier audio (mp3, wav, ogg…).");
     if (file.size > MAX_KB * 1024) return setMsg(`Fichier trop lourd (maximum ${MAX_KB} Ko). Utilise un son court.`);
+    const real = await sniffBlob(file, "audio");
+    if (!real) return setMsg("Ce fichier n'est pas un vrai fichier audio.");
     setBusy(event);
     const old = rows.find((r) => r.event === event)?.path;
     const ext = (file.name.split(".").pop() || "mp3").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
     const path = `${event}-${Date.now()}.${ext}`;
-    const { error: up } = await supabase.storage.from("sounds").upload(path, file, { contentType: file.type, upsert: false });
+    const { error: up } = await supabase.storage.from("sounds").upload(path, file, { contentType: real, upsert: false });
     if (up) { setBusy(null); return setMsg(`Envoi impossible : ${up.message}`); }
     const { data: pub } = supabase.storage.from("sounds").getPublicUrl(path);
     const { error } = await supabase.from("sound_settings").upsert({ event, url: pub.publicUrl, path, updated_at: new Date().toISOString() });

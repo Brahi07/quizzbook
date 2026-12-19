@@ -1,4 +1,5 @@
 "use client";
+import { sniffBlob } from "@/lib/filecheck";
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Info, Users } from "lucide-react";
@@ -159,7 +160,9 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
     else setMsgs((p) => p.map((x) => (x.id === tmp ? { ...x, pending: true, failed: false } : x)));
     const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
     const path = `${id}/${crypto.randomUUID()}.${ext}`;
-    const up = await supabase.storage.from("voice").upload(path, blob, { contentType: mime, upsert: false });
+    const real = await sniffBlob(blob, "audio");
+    if (!real) return fail(tmp, "Enregistrement audio invalide.");
+    const up = await supabase.storage.from("voice").upload(path, blob, { contentType: real, upsert: false });
     if (up.error) return fail(tmp, `Envoi du vocal impossible : ${up.error.message}`);
     const { data, error } = await supabase.rpc("send_message", { p_conv: id, p_kind: "voice", p_body: null, p_media_path: path, p_duration_ms: ms, p_quiz: null, p_challenge: null });
     if (error) { await supabase.storage.from("voice").remove([path]); return fail(tmp, error.message); }
@@ -175,8 +178,11 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
   async function removeMsg(m: Msg) {
     setSelected(null);
     if (!(await confirmDialog({ title: "Supprimer ce message ?", message: "Il sera supprimé pour tout le monde.", ok: "Supprimer", danger: true }))) return;
+    const file = m.kind === "voice" && m.sender_id === me ? m.media_path : null;
     const { error } = await supabase.rpc("delete_message", { p_message: m.id });
-    if (error) setError(error.message);
+    if (error) return setError(error.message);
+    // Le message est effacé : on supprime aussi le fichier vocal (réservé à son auteur par la politique de stockage).
+    if (file) await supabase.storage.from("voice").remove([file]);
   }
 
   const others = useMemo(() => members.filter((m) => m.user_id !== me), [members, me]);

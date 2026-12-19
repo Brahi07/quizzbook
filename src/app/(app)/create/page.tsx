@@ -8,6 +8,7 @@ import { confirmDialog } from "@/components/ui/Dialog";
 import { PageHeader } from "@/components/ui";
 import { getUid } from "@/lib/session";
 import { compressImage } from "@/lib/image";
+import { sniffBlob } from "@/lib/filecheck";
 
 type QDraft = { key: string; text: string; explanation: string; answers: string[]; correct: number };
 const blank = (): QDraft => ({ key: crypto.randomUUID(), text: "", explanation: "", answers: ["", "", "", ""], correct: 0 });
@@ -103,9 +104,11 @@ export default function Create() {
     if (bgFile) {
       // Image réduite avant l'envoi (1280 px) : chargement rapide dans le fil.
       const blob = await compressImage(bgFile);
-      const ext = blob.type === "image/jpeg" ? "jpg" : blob.type === "image/png" ? "png" : "webp";
+      const real = await sniffBlob(blob, "image");
+      if (!real || real === "image/gif") { setBusy(false); return setError("Ce fichier n'est pas une image valide (JPEG, PNG ou WebP)."); }
+      const ext = real === "image/jpeg" ? "jpg" : real === "image/png" ? "png" : "webp";
       bgPath = `${uid}/${quizId}.${ext}`;
-      const { error: up } = await supabase.storage.from("quiz-backgrounds").upload(bgPath, blob, { contentType: blob.type, upsert: false, cacheControl: "31536000" });
+      const { error: up } = await supabase.storage.from("quiz-backgrounds").upload(bgPath, blob, { contentType: real, upsert: false, cacheControl: "31536000" });
       if (up) { setBusy(false); return setError(`Envoi de l'image impossible : ${up.message}`); }
     }
     const fail = async (msg: string) => {

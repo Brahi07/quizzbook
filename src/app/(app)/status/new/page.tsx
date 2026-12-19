@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getUid } from "@/lib/session";
 import { compressImage } from "@/lib/image";
+import { sniffBlob } from "@/lib/filecheck";
 import { Image as ImageIcon, Link2, Type, HelpCircle, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { VISIBILITY_LABELS, type StatusKind, type StatusVisibility } from "@/lib/types";
@@ -67,8 +68,10 @@ export default function NewStatus() {
       // Les photos sont réduites avant l'envoi (1280 px, JPEG) : elles s'ouvrent beaucoup plus vite chez les autres.
       const toSend: Blob = kind === "image" ? await compressImage(file) : file;
       const ext = toSend !== file ? "jpg" : (file.name.split(".").pop() || (kind === "video" ? "mp4" : "jpg")).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
+      const real = await sniffBlob(toSend, kind === "video" ? "video" : "image");
+      if (!real) { setBusy(false); return setError("Ce fichier n'est pas une vraie photo ou vidéo valide."); }
       media_path = `${uid}/${crypto.randomUUID()}.${ext}`;
-      const { error: up } = await supabase.storage.from("statuses").upload(media_path, toSend, { contentType: toSend.type || file.type, upsert: false, cacheControl: "31536000" });
+      const { error: up } = await supabase.storage.from("statuses").upload(media_path, toSend, { contentType: real, upsert: false, cacheControl: "31536000" });
       if (up) { setBusy(false); return setError(`Envoi impossible : ${up.message}`); }
     }
     const { data: st, error: e1 } = await supabase.from("statuses").insert({

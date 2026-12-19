@@ -9,6 +9,10 @@
 ## Limites côté serveur (non contournables depuis le navigateur)
 Quiz 30/jour, 30 questions/quiz, 8 réponses/question, commentaires 10/min, likes 60/min, abonnements 60/min, conversations 30/h, messages 20/10 s, statuts 30/24 h, tentatives 20/min, défis 20/jour, IA 15/24 h, signalements 10/h.
 
+## Fichiers
+Chaque envoi (statut, fond de quiz, vocal, son admin) est vérifié par sa signature réelle (`src/lib/filecheck.ts`) en plus du type MIME et de la taille imposés par les buckets. Les photos sont ré-encodées en JPEG avant envoi. Limite connue : ce contrôle est côté navigateur ; un contrôle serveur impose une Edge Function de validation (voir rapport).
+Les vocaux supprimés sont aussi retirés du stockage par leur auteur.
+
 ## En-têtes HTTP
 CSP, HSTS, nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy (voir `next.config.ts`).
 
@@ -19,6 +23,9 @@ CSP, HSTS, nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy (v
 4. Supabase > Realtime > Settings : désactiver « Allow public access » (le canal de présence est déjà privé côté code).
 5. Faire pivoter la clé Gemini (elle a été partagée dans une conversation).
 6. Sauvegardes : vérifier l'offre (sauvegardes quotidiennes / PITR) et réaliser un test de restauration dans un projet séparé.
+
+## Dépendances
+`package.json > overrides` force `postcss@8.5.35` dans Next 15 (correctif GHSA postcss) ; `npm audit --omit=dev` = 0 vulnérabilité.
 
 ## Restauration
 Sauvegardes Supabase : Dashboard > Database > Backups > Restore. Les migrations `supabase/migrations/` recréent le schéma. Ne jamais considérer une sauvegarde comme fiable avant un test de restauration réussi.
