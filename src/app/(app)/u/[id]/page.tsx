@@ -1,9 +1,10 @@
 "use client";
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { UserX } from "lucide-react";
+import { Flag, UserX } from "lucide-react";
 import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
 import { getUid } from "@/lib/session";
+import { promptDialog, alertDialog } from "@/components/ui/Dialog";
 import { supabase } from "@/lib/supabase/client";
 
 type P = { id: string; username: string; qb_id: string; bio: string | null };
@@ -46,6 +47,13 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
     setBusy(false);
   }
 
+  async function report() {
+    const reason = await promptDialog({ title: "Signaler ce profil", message: "Décris le problème (3 caractères min.).", ok: "Signaler", input: { type: "text", placeholder: "Motif", minLength: 3 } });
+    if (!reason) return;
+    const { error } = await supabase.rpc("report_content", { p_type: "user", p_target: id, p_reason: reason.slice(0, 500) });
+    await alertDialog(error ? error.message : "Merci, ton signalement a été envoyé.");
+  }
+
   if (missing) return <><PageHeader title="Profil" back /><EmptyState icon={<UserX size={30} />} title="Ce joueur n'existe pas."><Link href="/u" className="btn btn-ghost">Rechercher</Link></EmptyState></>;
   if (!p) return <Loading />;
   return (
@@ -62,6 +70,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
           {[[followers, "abonnés"], [following, "abonnements"], [quizzes.length, "quiz"]].map(([n, l]) => <div key={l as string}><b className="block text-lg" style={{ color: "var(--ink)" }}>{n}</b>{l}</div>)}
         </div>
         {me && me !== id && <button className={`btn mt-4 w-full ${isFollowing ? "btn-ghost" : "btn-brand"}`} onClick={toggle} disabled={busy} aria-pressed={isFollowing}>{isFollowing ? "Abonné ✓" : "S'abonner"}</button>}
+        {me && me !== id && <button className="mt-2 flex w-full items-center justify-center gap-1.5 text-sm underline" style={{ color: "var(--mute)" }} onClick={report}><Flag size={14} />Signaler ce profil</button>}
         <h3 className="mb-2 mt-6 font-bold">Quiz publiés</h3>
         <div className="flex flex-col gap-2">
           {quizzes.length ? quizzes.map((q) => (

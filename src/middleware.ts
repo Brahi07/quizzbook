@@ -23,6 +23,7 @@ export async function middleware(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const user = data?.claims?.sub ? { id: data.claims.sub } : null;
   const path = request.nextUrl.pathname;
+  if (path.startsWith("/auth/")) return response;
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
 
   if (!user && !isPublic) {

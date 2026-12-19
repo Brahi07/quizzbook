@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, KeyRound, LogOut, Search, Volume2, CircleDashed } from "lucide-react";
+import { ChevronRight, KeyRound, LogOut, Search, Volume2, CircleDashed, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { isMuted, setMuted } from "@/lib/sounds";
 import { getThemePref, saveTheme, type ThemePref } from "@/lib/theme";
@@ -30,10 +30,28 @@ export default function Settings() {
     if (!(await saveTheme(t))) setMsg("Thème appliqué sur cet appareil, mais pas enregistré sur ton compte.");
   }
   async function changePassword() {
+    if (!(await reauth())) return;
     const pw = await promptDialog({ title: "Nouveau mot de passe", message: "6 caractères minimum.", ok: "Modifier", input: { type: "password", placeholder: "Mot de passe", minLength: 6 } });
     if (!pw) return;
     const { error } = await supabase.auth.updateUser({ password: pw });
     setMsg(error ? error.message : "Mot de passe modifié.");
+  }
+  /** Ré-vérifie le mot de passe actuel avant une opération sensible. */
+  async function reauth(): Promise<boolean> {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user?.email) { setMsg("Reconnecte-toi puis réessaie."); return false; }
+    const cur = await promptDialog({ title: "Confirme ton mot de passe actuel", ok: "Continuer", input: { type: "password", placeholder: "Mot de passe actuel", minLength: 6 } });
+    if (!cur) return false;
+    const { error } = await supabase.auth.signInWithPassword({ email: user.email, password: cur });
+    if (error) { setMsg("Mot de passe actuel incorrect."); return false; }
+    return true;
+  }
+  async function deleteAccount() {
+    if (!(await confirmDialog({ title: "Supprimer ton compte ?", message: "Tes quiz, statuts, messages et données seront supprimés définitivement.", ok: "Continuer", danger: true }))) return;
+    if (!(await reauth())) return;
+    const { error } = await supabase.rpc("delete_my_account");
+    if (error) return setMsg(error.message);
+    await supabase.auth.signOut(); router.replace("/signup"); router.refresh();
   }
   async function logout() {
     if (!(await confirmDialog({ title: "Se déconnecter ?", ok: "Se déconnecter", danger: true }))) return;
@@ -60,7 +78,8 @@ export default function Settings() {
           {isAdmin && <Link href="/admin" className={ROW} style={{ borderColor: "var(--line)" }}><Volume2 size={20} /><span className="flex-1">Espace admin (sons)</span>{chevron}</Link>}
         </div>
         {msg && <p role="status" className="mt-3 text-sm" style={{ color: "var(--accent)" }}>{msg}</p>}
-        <button className="btn btn-danger mt-8 w-full" onClick={logout}><LogOut size={18} />Se déconnecter</button>
+        <button className="btn btn-ghost mt-8 w-full" onClick={deleteAccount}><Trash2 size={18} />Supprimer mon compte</button>
+        <button className="btn btn-danger mt-3 w-full" onClick={logout}><LogOut size={18} />Se déconnecter</button>
       </div>
     </>
   );

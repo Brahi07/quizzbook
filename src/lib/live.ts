@@ -36,7 +36,7 @@ export async function startLive() {
   refreshUnread();
   supabase.rpc("mark_delivered").then(() => {});
 
-  const presence = supabase.channel("qb-online", { config: { presence: { key: uid } } });
+  const presence = supabase.channel("qb-online", { config: { private: true, presence: { key: uid } } });
   presence.on("presence", { event: "sync" }, () => { state.online = new Set(Object.keys(presence.presenceState())); emit(); })
     .subscribe(async (s) => { if (s === "SUBSCRIBED") await presence.track({ at: Date.now() }); });
 
