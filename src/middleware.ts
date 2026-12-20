@@ -26,12 +26,7 @@ export async function middleware(request: NextRequest) {
   if (path.startsWith("/auth/")) return response;
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
 
-  if (!user && !isPublic) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.searchParams.set("next", path);
-    return NextResponse.redirect(url);
-  }
+  // Visiteurs admis : la page décide ce qui leur est accessible (GuestGate) et la base protège les données (RLS).
   if (user && isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/";

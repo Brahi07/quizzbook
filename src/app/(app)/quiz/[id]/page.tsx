@@ -1,7 +1,8 @@
 "use client";
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, RotateCcw, Send, Share2, Trophy, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight, Check, RotateCcw, Send, Share2, Trophy, UserPlus, X } from "lucide-react";
 import { alertDialog } from "@/components/ui/Dialog";
 import { Loading } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
@@ -9,15 +10,23 @@ import { loadSounds, play } from "@/lib/sounds";
 import { publicBgUrl } from "@/lib/media";
 import { answerStyle, rightBadge, themeStyle, wrongBadge } from "@/lib/quiz-themes";
 import ShareToChat from "@/components/ShareToChat";
+import GuestGate, { AuthPrompt } from "@/components/GuestGate";
+import { useAuth } from "@/lib/auth-state";
 
 type Q = { id: string; position: number; text: string; quiz_answers: { id: string; position: number; text: string }[] };
 type Review = { question_id: string; position: number; text: string; explanation: string | null; correct_answer_id: string; given_answer_id: string | null; is_correct: boolean };
 type Result = { score: number; total: number; pct: number; wrong: number; duration_ms: number; new_record: boolean; review: Review[]; challenge_id?: string | null };
 type Locked = { answer_id: string; is_correct: boolean; correct_answer_id?: string };
 
-export default function Play({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ attempt?: string; challenge?: string }> }) {
+export default function Play({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ attempt?: string; challenge?: string; first?: string }> }) {
   const { id } = use(params);
-  const { attempt: attemptParam, challenge: challengeParam } = use(searchParams);
+  const { attempt: attemptParam, challenge: challengeParam, first: firstParam } = use(searchParams);
+  const { loggedIn } = useAuth();
+  const guest = !loggedIn;
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const startedAt = useRef(Date.now());
+  const expl = useRef<Record<string, string | null>>({});
+  const lockedRef = useRef<Record<string, Locked>>({});
   const [title, setTitle] = useState(""); const [bg, setBg] = useState<string | null>(null); const [sending, setSending] = useState(false); const [qs, setQs] = useState<Q[]>([]);
   const [i, setI] = useState(0);
   const [theme, setTheme] = useState("default");
@@ -30,6 +39,7 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   const finishing = useRef(false);
 
   async function init() {
+    if (guest && challengeParam) return; // les défis demandent un compte (message affiché plus bas)
     setError(""); setResult(null); setI(0); setLocked({}); finishing.current = false;
     const { data: quiz, error: e1 } = await supabase.from("quizzes").select("title,bg_image_path,theme").eq("id", id).single();
     if (e1 || !quiz) return setError("Quiz introuvable.");
@@ -38,6 +48,23 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
     if (e2 || !data) return setError("Impossible de charger les questions.");
     const questions = data.map((q) => ({ ...q, quiz_answers: [...q.quiz_answers].sort((a, b) => a.position - b.position) }));
     setQs(questions);
+
+    // Visiteur : partie sans enregistrement. La première réponse donnée dans le fil (?first=) est rejouée telle quelle.
+    if (guest) {
+      startedAt.current = Date.now(); expl.current = {};
+      const prior: Record<string, Locked> = {};
+      const q1 = questions[0];
+      if (firstParam && !paramUsed.current && q1?.quiz_answers.some((a) => a.id === firstParam)) {
+        paramUsed.current = true;
+        const { data: g } = await supabase.rpc("guest_answer", { p_quiz: id, p_question: q1.id, p_answer: firstParam });
+        const r = g as { is_correct: boolean; correct_answer_id: string; explanation: string | null } | null;
+        if (r) { prior[q1.id] = { answer_id: firstParam, is_correct: r.is_correct, correct_answer_id: r.correct_answer_id }; expl.current[q1.id] = r.explanation; }
+      }
+      setAttempt("guest"); setLocked(prior);
+      const open = questions.findIndex((x) => !prior[x.id]);
+      setI(open === -1 ? Math.max(questions.length - 1, 0) : open);
+      return;
+    }
 
     // Reprise d'une partie commencée depuis le fil (une seule fois ; « Rejouer » repart de zéro)
     let aid: string | null = null; let prior: Record<string, Locked> = {};
@@ -65,6 +92,7 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadSounds(); init(); }, [id]);
 
+  lockedRef.current = locked;
   const q = qs[i];
   const last = i === qs.length - 1;
   const answeredAll = qs.length > 0 && qs.every((x) => locked[x.id]);
@@ -72,6 +100,16 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   async function finish() {
     if (!attempt || finishing.current) return;
     finishing.current = true; setBusy(true);
+    if (guest) {
+      // Résultat calculé ici : rien n'est enregistré pour un visiteur.
+      const l = lockedRef.current;
+      const score = qs.filter((x) => l[x.id]?.is_correct).length;
+      const review: Review[] = qs.map((x) => ({ question_id: x.id, position: x.position, text: x.text, explanation: expl.current[x.id] ?? null,
+        correct_answer_id: l[x.id]?.correct_answer_id ?? "", given_answer_id: l[x.id]?.answer_id ?? null, is_correct: !!l[x.id]?.is_correct }));
+      play("finish");
+      setResult({ score, total: qs.length, pct: Math.round((score * 100) / Math.max(qs.length, 1)), wrong: qs.length - score, duration_ms: Date.now() - startedAt.current, new_record: false, review });
+      setBusy(false); return;
+    }
     const { data, error } = await supabase.rpc("submit_attempt", { p_attempt_id: attempt, p_answers: [] });
     if (error) { setError(error.message); finishing.current = false; }
     else { const r = data as Result; play(r.new_record ? "record" : "finish"); setResult(r); }
@@ -81,10 +119,13 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   async function choose(answerId: string) {
     if (!attempt || !q || locked[q.id] || busy) return;
     setBusy(true);
-    const { data, error } = await supabase.rpc("answer_question", { p_attempt_id: attempt, p_question_id: q.id, p_answer_id: answerId });
+    const { data, error } = guest
+      ? await supabase.rpc("guest_answer", { p_quiz: id, p_question: q.id, p_answer: answerId })
+      : await supabase.rpc("answer_question", { p_attempt_id: attempt, p_question_id: q.id, p_answer_id: answerId });
     setBusy(false);
     if (error) return setError(error.message);
-    const r = data as { is_correct: boolean; correct_answer_id: string };
+    const r = data as { is_correct: boolean; correct_answer_id: string; explanation?: string | null };
+    if (guest) expl.current[q.id] = r.explanation ?? null;
     // Couleur et son partent du même événement, dans le même instant : le son est déjà en mémoire.
     play(r.is_correct ? "correct" : "wrong");
     setLocked((l) => ({ ...l, [q.id]: { answer_id: answerId, is_correct: r.is_correct, correct_answer_id: r.correct_answer_id } }));
@@ -95,12 +136,16 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   const next = () => { if (q && locked[q.id] && !last) { play("swipe"); setI(i + 1); } };
   const prev = () => { if (i > 0) { play("swipe"); setI(i - 1); } };
 
+  const router = useRouter();
+  const go = (to: "/signup" | "/login") => router.push(`${to}?next=${encodeURIComponent(location.pathname)}`);
+
   async function share() {
     const url = `${location.origin}/quiz/${id}`;
     const text = result ? `J'ai eu ${result.score}/${result.total} sur « ${title} » ! Fais mieux :` : title;
     try { if (navigator.share) await navigator.share({ title, text, url }); else { await navigator.clipboard.writeText(`${text} ${url}`); await alertDialog("Lien copié !"); } } catch { /* partage annulé */ }
   }
 
+  if (guest && challengeParam) return <GuestGate what="Les défis" />;
   if (error) return <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center"><p>{error}</p><div className="flex gap-2"><Link href="/" className="btn btn-ghost">Retour</Link><button className="btn btn-brand" onClick={() => { paramUsed.current = true; init(); }}>Réessayer</button></div></div>;
   if (!q && !result) return <Loading />;
 
@@ -117,8 +162,19 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
           <div className="mt-3 flex gap-2">
             {!result.challenge_id && <button className="btn btn-brand flex-1" onClick={() => { paramUsed.current = true; init(); }}><RotateCcw size={18} />Rejouer</button>}
             <button className="btn btn-ghost flex-1" style={{ background: "var(--bg)" }} onClick={share}><Share2 size={18} />Partager</button>
-            <button className="btn btn-ghost" style={{ background: "var(--bg)" }} onClick={() => setSending(true)} aria-label="Envoyer dans un chat"><Send size={18} /></button>
+            <button className="btn btn-ghost" style={{ background: "var(--bg)" }} onClick={() => (guest ? setPrompt("envoyer un quiz dans une discussion") : setSending(true))} aria-label="Envoyer dans un chat"><Send size={18} /></button>
           </div>
+          {guest && (
+            <div className="mt-4 rounded-xl p-4 text-left" style={{ background: "var(--brand-soft)" }}>
+              <p className="font-bold" style={{ color: "var(--brand-ink)" }}>Ce score n&apos;est pas enregistré</p>
+              <p className="mt-1 text-sm" style={{ color: "var(--ink)" }}>Avec un compte gratuit : records personnels, défis entre amis, messagerie et ton propre profil.</p>
+              <div className="mt-3 flex gap-2">
+                <button className="btn btn-brand flex-1" onClick={() => go("/signup")}><UserPlus size={18} />S&apos;inscrire</button>
+                <button className="btn btn-ghost flex-1" style={{ background: "var(--bg)" }} onClick={() => go("/login")}>Se connecter</button>
+              </div>
+            </div>
+          )}
+          {prompt && <AuthPrompt action={prompt} onClose={() => setPrompt(null)} />}
           {sending && <ShareToChat kind={result.challenge_id ? "challenge" : "quiz"} id={result.challenge_id ?? id} title={title} onClose={() => setSending(false)} />}
         </div>
         <h3 className="mb-2 mt-6 font-bold">Correction</h3>
