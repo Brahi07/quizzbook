@@ -1,6 +1,6 @@
 export type ConversationItem = {
   id: string; kind: "direct" | "group"; title: string | null; last_message_at: string; last_message_preview: string | null;
-  unread: number; member_count: number; other: { id: string; username: string; avatar_url: string | null } | null;
+  avatar_path?: string | null; only_admins_add?: boolean; unread: number; member_count: number; other: { id: string; username: string; avatar_url: string | null } | null;
 };
 export const convName = (c: Pick<ConversationItem, "kind" | "title" | "other">) => (c.kind === "group" ? c.title ?? "Groupe" : c.other?.username ?? "Discussion");
 

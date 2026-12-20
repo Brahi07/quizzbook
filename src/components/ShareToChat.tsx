@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Send, Users, X } from "lucide-react";
+import { Check, Send, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import GroupAvatar from "@/components/chat/GroupAvatar";
 import { Avatar, Loading } from "@/components/ui";
 import type { ConversationItem } from "@/lib/chat";
 import { convName } from "@/lib/chat";
@@ -48,7 +49,7 @@ export default function ShareToChat({ kind, id, title, onClose }: { kind: "quiz"
             <ul className="flex flex-col gap-1">
               {list.map((c) => (
                 <li key={c.id} className="flex items-center gap-3 rounded-xl p-2">
-                  {c.kind === "group" ? <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Users size={20} /></span> : <Avatar name={convName(c)} url={c.other?.avatar_url} size={40} />}
+                  {c.kind === "group" ? <GroupAvatar path={c.avatar_path} size={40} /> : <Avatar name={convName(c)} url={c.other?.avatar_url} size={40} />}
                   <span className="min-w-0 flex-1 truncate font-semibold">{convName(c)}</span>
                   <button className="btn btn-ghost !min-h-9 !px-3 text-sm" disabled={busy === c.id || sent.has(c.id)} onClick={() => send(c)}>
                     {sent.has(c.id) ? <><Check size={16} />Envoyé</> : <><Send size={16} />Envoyer</>}

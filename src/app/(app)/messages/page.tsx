@@ -7,6 +7,7 @@ import { cacheGet, cacheSet } from "@/lib/cache";
 import { getUid } from "@/lib/session";
 import { type ConversationItem, convName, timeLabel } from "@/lib/chat";
 import { onMessageActivity, useLive } from "@/lib/live";
+import GroupAvatar from "@/components/chat/GroupAvatar";
 import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
 
 export default function Messages() {
@@ -45,7 +46,7 @@ export default function Messages() {
                 <Link href={`/messages/${c.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-[var(--card)]" style={{ borderBottom: "1px solid var(--line)" }}>
                   <span className="relative shrink-0">
                     {c.kind === "group"
-                      ? <span className="grid h-12 w-12 place-items-center rounded-full" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Users size={22} /></span>
+                      ? <GroupAvatar path={c.avatar_path} size={48} />
                       : <Avatar name={convName(c)} url={c.other?.avatar_url} size={48} />}
                     {c.kind === "direct" && c.other && online.has(c.other.id) && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2" style={{ background: "var(--ok)", borderColor: "var(--bg)" }} aria-label="En ligne" />}
                   </span>

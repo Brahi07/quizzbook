@@ -2,7 +2,7 @@
 import { sniffBlob } from "@/lib/filecheck";
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Info, Users } from "lucide-react";
+import { ArrowLeft, Info } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { cacheGet, cacheSet } from "@/lib/cache";
@@ -14,6 +14,7 @@ import { play } from "@/lib/sounds";
 import Bubble, { type Info as CardInfo, type Ticks } from "@/components/chat/Bubble";
 import Composer from "@/components/chat/Composer";
 import ConvInfo from "@/components/chat/ConvInfo";
+import GroupAvatar from "@/components/chat/GroupAvatar";
 import SharePrompt, { type ShareTarget, readShareParam } from "@/components/chat/SharePrompt";
 import BackgroundPicker from "@/components/chat/BackgroundPicker";
 import Backdrop, { type ChatBg, cacheBg, cachedBg } from "@/components/chat/Backdrop";
@@ -21,7 +22,7 @@ import { confirmDialog } from "@/components/ui/Dialog";
 import { Avatar, Loading } from "@/components/ui";
 
 const PAGE = 40;
-type Conv = { id: string; kind: "direct" | "group"; title: string | null };
+type Conv = { id: string; kind: "direct" | "group"; title: string | null; avatar_path: string | null; only_admins_add: boolean };
 
 export default function Conversation({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -78,7 +79,7 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
       const uid = await getUid(); if (!alive) return; setMe(uid);
       const cached = uid ? cacheGet<Msg[]>(`msgs:${uid}:${id}`) : undefined;
       if (cached?.length) { setMsgs(cached); setLoaded(true); }
-      const { data: c } = await supabase.from("conversations").select("id,kind,title").eq("id", id).maybeSingle<Conv>();
+      const { data: c } = await supabase.from("conversations").select("id,kind,title,avatar_path,only_admins_add").eq("id", id).maybeSingle<Conv>();
       if (!alive) return;
       if (!c) { setMissing(true); setLoaded(true); return; }
       setConv(c);
@@ -231,7 +232,7 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
         <button className="icon-btn" onClick={() => router.push("/messages")} aria-label="Retour"><ArrowLeft size={22} /></button>
         <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={() => setInfoOpen(true)}>
           {conv.kind === "group"
-            ? <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Users size={20} /></span>
+            ? <GroupAvatar path={conv.avatar_path} size={40} />
             : <Avatar name={title} url={other?.profiles?.avatar_url} size={40} />}
           <span className="min-w-0">
             <b className="block truncate leading-tight">{title}</b>
@@ -266,8 +267,8 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
       {error && <p className="shrink-0 px-4 py-1 text-xs font-semibold" style={{ color: "var(--bad)" }}>{error}</p>}
       <Composer onText={(t) => sendText(t)} onVoice={(b, mime, ms) => sendVoice(b, mime, ms)}
         onCreate={(k) => router.push(k === "quiz" ? `/create?from=${id}` : `/defis/new?from=${id}`)} />
-      {infoOpen && <ConvInfo convId={id} kind={conv.kind} title={conv.title} members={members} me={me} onClose={() => setInfoOpen(false)}
-        onChanged={() => { loadMembers(); supabase.from("conversations").select("id,kind,title").eq("id", id).maybeSingle<Conv>().then(({ data }) => data && setConv(data)); }}
+      {infoOpen && <ConvInfo convId={id} kind={conv.kind} title={conv.title} avatarPath={conv.avatar_path} onlyAdminsAdd={conv.only_admins_add} members={members} me={me} onClose={() => setInfoOpen(false)}
+        onChanged={() => { loadMembers(); supabase.from("conversations").select("id,kind,title,avatar_path,only_admins_add").eq("id", id).maybeSingle<Conv>().then(({ data }) => data && setConv(data)); }}
         onLeft={() => router.replace("/messages")} onBackground={() => { setInfoOpen(false); setPickBg(true); }} />}
       {pickBg && <BackgroundPicker convId={id} uid={me} current={bg} onClose={() => setPickBg(false)} onChange={(b) => { setBg(b); cacheBg(me, id, b); }} />}
       {share && <SharePrompt convId={id} target={share} onClose={() => { setShare(null); router.replace(`/messages/${id}`); }} />}
