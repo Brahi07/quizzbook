@@ -73,6 +73,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <button className="btn btn-ghost" onClick={() => oauth("google")}>Continuer avec Google</button>
         <button className="btn btn-ghost" onClick={() => oauth("apple")}>Continuer avec Apple</button>
       </div>
+      <Link href="/" className="-mt-2 text-center text-sm font-semibold underline">Continuer sans compte</Link>
       <p className="text-center text-sm" style={{ color: "var(--mute)" }}>
         {mode === "login" ? <>Pas encore de compte ? <Link className="underline" href="/signup">Inscris-toi</Link></> : <>Déjà inscrit ? <Link className="underline" href="/login">Connecte-toi</Link></>}
       </p>

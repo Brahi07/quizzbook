@@ -11,6 +11,8 @@ import { getUid } from "@/lib/session";
 import { preloadImage, publicBgUrl } from "@/lib/media";
 import { VALID, answerStyle, rightBadge, themeStyle, wrongBadge } from "@/lib/quiz-themes";
 import { useLive } from "@/lib/live";
+import { useAuth } from "@/lib/auth-state";
+import { AuthPrompt } from "@/components/GuestGate";
 import StoriesRail from "@/components/StoriesRail";
 import InstallButton from "@/components/InstallButton";
 import ShareToChat from "@/components/ShareToChat";
@@ -26,6 +28,10 @@ type Result = { picked: string; correct: string; ok: boolean };
 export default function Feed() {
   const router = useRouter();
   const { notifs } = useLive();
+  const { loggedIn } = useAuth();
+  const guestRef = useRef(!loggedIn);
+  guestRef.current = !loggedIn;
+  const [prompt, setPrompt] = useState<string | null>(null);
   const [items, setItems] = useState<Card[]>([]);
   const [liked, setLiked] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<Record<string, Result>>({});
@@ -78,7 +84,7 @@ export default function Feed() {
         rows.forEach((r) => preloadImage(publicBgUrl(r.bg_image_path)));
         if (first) { cacheSet("feed:v2", rows); setItems(rows.map((r) => ({ ...r, key: `${r.id}-${ep}` }))); }
         else setItems((prev) => [...prev, ...rows.map((r) => ({ ...r, key: `${r.id}-${ep}` }))]);
-        const { data: l } = await supabase.from("likes").select("quiz_id").in("quiz_id", rows.map((d) => d.id));
+        const { data: l } = guestRef.current ? { data: null } : await supabase.from("likes").select("quiz_id").in("quiz_id", rows.map((d) => d.id));
         if (l) setLiked((s) => new Set([...s, ...l.map((x) => x.quiz_id)]));
       }
     }
@@ -110,6 +116,17 @@ export default function Feed() {
     const question = card.quiz_questions[0];
     setBusyCard(card.key);
     setCardError((e) => ({ ...e, [card.key]: "" }));
+    if (guestRef.current) {
+      // Visiteur : correction sans compte ni enregistrement ; la suite du quiz s'ouvre ensuite sans compte.
+      const { data, error } = await supabase.rpc("guest_answer", { p_quiz: card.id, p_question: question.id, p_answer: answerId });
+      if (error) { setCardError((e) => ({ ...e, [card.key]: error.message })); setBusyCard(null); return; }
+      const g = data as { is_correct: boolean; correct_answer_id: string };
+      setResults((s) => ({ ...s, [card.key]: { picked: answerId, correct: g.correct_answer_id, ok: g.is_correct } }));
+      play(g.is_correct ? "correct" : "wrong");
+      setBusyCard(null);
+      setTimeout(() => router.push(`/quiz/${card.id}?first=${answerId}`), 900);
+      return;
+    }
     // Une seule requête : démarrage de la tentative + réponse verrouillée.
     const { data, error } = await supabase.rpc("answer_first_question", { p_quiz: card.id, p_question: question.id, p_answer: answerId });
     if (error) { setCardError((e) => ({ ...e, [card.key]: error.message })); setBusyCard(null); return; }
@@ -121,7 +138,7 @@ export default function Feed() {
   }
 
   async function toggleLike(id: string) {
-    const uid = await getUid(); if (!uid) return;
+    const uid = await getUid(); if (!uid) { setPrompt("aimer un quiz"); return; }
     const has = liked.has(id);
     if (!has) play("like");
     setLiked((s) => { const n = new Set(s); if (has) n.delete(id); else n.add(id); return n; });
@@ -144,16 +161,17 @@ export default function Feed() {
         <Logo size={30} />
         <h1 className="ml-1 min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">QuizzBook</h1>
         <InstallButton />
-        <Link href="/notifications" className="icon-btn relative" aria-label={notifs > 0 ? `Notifications, ${notifs} non vue${notifs > 1 ? "s" : ""}` : "Notifications"}>
+        {!loggedIn && <Link href="/login" className="btn btn-ghost !min-h-9 !px-3 !py-1.5 !text-sm">Se connecter</Link>}
+        {loggedIn && <Link href="/notifications" className="icon-btn relative" aria-label={notifs > 0 ? `Notifications, ${notifs} non vue${notifs > 1 ? "s" : ""}` : "Notifications"}>
           <Bell size={21} />
           {notifs > 0 && <span className="absolute right-0 top-0 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold leading-4" style={{ background: "var(--bad)", color: "var(--bg)" }}>{notifs > 99 ? "99+" : notifs}</span>}
-        </Link>
-        <Link href="/u" className="icon-btn" aria-label="Trouver des joueurs"><Search size={21} /></Link>
+        </Link>}
+        {loggedIn && <Link href="/u" className="icon-btn" aria-label="Trouver des joueurs"><Search size={21} /></Link>}
         <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); }} className="icon-btn" aria-label={muted ? "Activer le son" : "Couper le son"}>
           {muted ? <VolumeX size={21} /> : <Volume2 size={21} />}
         </button>
       </header>
-      <div className="shrink-0" style={{ borderBottom: "1px solid var(--line)" }}><StoriesRail /></div>
+      {loggedIn && <div className="shrink-0" style={{ borderBottom: "1px solid var(--line)" }}><StoriesRail /></div>}
 
       {empty ? (
         <EmptyState icon={<Brain size={30} />} title="Aucun quiz pour l'instant" text="Sois le premier à publier un quiz !">
@@ -222,8 +240,8 @@ export default function Feed() {
                       <Heart size={20} fill={isLiked ? "currentColor" : "none"} />{q.like_count}
                     </button>
                     <button onClick={() => share(q)} className="btn !px-2 text-sm" aria-label="Partager"><Share2 size={20} /></button>
-                    <button onClick={() => setSharing(q)} className="btn !px-2 text-sm" aria-label="Envoyer dans un chat"><Send size={20} /></button>
-                    <Link href={`/defis/new?quiz=${q.id}`} className="btn ml-auto text-sm" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Trophy size={18} />Défier</Link>
+                    <button onClick={() => (loggedIn ? setSharing(q) : setPrompt("envoyer un quiz dans une discussion"))} className="btn !px-2 text-sm" aria-label="Envoyer dans un chat"><Send size={20} /></button>
+                    <Link href={`/defis/new?quiz=${q.id}`} onClick={(e) => { if (!loggedIn) { e.preventDefault(); setPrompt("lancer un défi"); } }} className="btn ml-auto text-sm" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Trophy size={18} />Défier</Link>
                   </div>
                 </div>
               </section>
@@ -233,6 +251,7 @@ export default function Feed() {
           {error && <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"><p className="text-sm">{error}</p><button className="btn btn-ghost" onClick={load}>Réessayer</button></div>}
         </div>
       )}
+      {prompt && <AuthPrompt action={prompt} onClose={() => setPrompt(null)} />}
       {sharing && <ShareToChat kind="quiz" id={sharing.id} title={sharing.title} onClose={() => setSharing(null)} />}
     </div>
   );
