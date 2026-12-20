@@ -32,6 +32,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Les pages récupèrent leurs données côté navigateur : on garde les pages visitées en mémoire quelques instants
+  // pour que le retour en arrière et les allers-retours soient instantanés.
+  experimental: { staleTimes: { dynamic: 30, static: 300 } },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

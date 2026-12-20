@@ -104,7 +104,7 @@ export default function StoriesRail() {
       </div>
       {open !== null && me && (
         <StoryViewer groups={groups} startGroup={open} meId={me}
-          onSeen={(id) => setSeen((s) => new Set(s).add(id))}
+          onSeen={(id) => setSeen((s) => (s.has(id) ? s : new Set(s).add(id)))}
           onClose={() => { setOpen(null); load(); }} />
       )}
     </>

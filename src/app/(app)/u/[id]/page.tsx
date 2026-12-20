@@ -5,6 +5,7 @@ import { Flag, UserX } from "lucide-react";
 import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
 import { getUid } from "@/lib/session";
 import { promptDialog, alertDialog } from "@/components/ui/Dialog";
+import { cacheGet, cacheSet } from "@/lib/cache";
 import QuizGrid, { fetchGridQuizzes, type GridQuiz } from "@/components/QuizGrid";
 import { supabase } from "@/lib/supabase/client";
 
@@ -26,6 +27,8 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
     (async () => {
       const uid = await getUid(); const user = uid ? { id: uid } : null;
       setMe(user?.id ?? null);
+      const c = cacheGet<{ p: P; quizzes: Q[]; followers: number; following: number; isFollowing: boolean }>(`u:${id}`);
+      if (c) { setP(c.p); setQuizzes(c.quizzes); setFollowers(c.followers); setFollowing(c.following); setIsFollowing(c.isFollowing); }
       const [pr, qz, fr, fg, mine] = await Promise.all([
         supabase.from("profiles").select("id,username,qb_id,bio,avatar_url").eq("id", id).maybeSingle<P>(),
         fetchGridQuizzes(id, true),
@@ -35,6 +38,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
       ]);
       if (!pr.data) return setMissing(true);
       setP(pr.data); setQuizzes(qz); setFollowers(fr.count ?? 0); setFollowing(fg.count ?? 0); setIsFollowing(!!mine.data);
+      cacheSet(`u:${id}`, { p: pr.data, quizzes: qz, followers: fr.count ?? 0, following: fg.count ?? 0, isFollowing: !!mine.data });
     })();
   }, [id]);
 

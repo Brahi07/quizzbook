@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, ExternalLink, Play, Trash2, X } from "lucide-react";
+import { Eye, ExternalLink, Play, Send, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import type { StatusRow } from "@/lib/types";
 import { confirmDialog } from "@/components/ui/Dialog";
@@ -28,6 +28,9 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
   const [showViewers, setShowViewers] = useState(false);
   const [sent, setSent] = useState("");
   const [paused, setPaused] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [replyText, setReplyText] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const elapsed = useRef(0);
@@ -47,6 +50,10 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
     else if (g > 0) { setG(g - 1); setS(groups[g - 1].items.length - 1); }
   }, [s, g, groups]);
   const nextRef = useRef(next); nextRef.current = next;
+  // Valeurs « dernières connues » : les effets ci-dessous ne doivent PAS se relancer quand le parent se re-rend
+  // (sinon le chrono repartait de zéro à chaque rendu et il fallait toucher l'écran pour passer au statut suivant).
+  const onSeenRef = useRef(onSeen); onSeenRef.current = onSeen;
+  const groupsRef = useRef(groups); groupsRef.current = groups;
 
   // Changement de statut : on repart de zéro, et le chrono ne démarre QUE quand le média est affiché.
   useEffect(() => {
@@ -61,25 +68,28 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
       signMany("statuses", [item.media_path]).then((m) => { if (alive) { const u = m[item.media_path!]; if (u) setMediaUrl(u); else { setFailed(true); setReady(true); } } });
     }
     if (item.user_id !== meId) {
-      supabase.from("status_views").insert({ status_id: item.id, viewer_id: meId }).then(() => onSeen(item.id));
+      supabase.from("status_views").insert({ status_id: item.id, viewer_id: meId }).then(() => onSeenRef.current(item.id));
     } else {
       supabase.from("status_views").select("viewer_id,profiles:viewer_id(username)").eq("status_id", item.id)
         .then(({ data }) => { if (alive) setViewers((data ?? []).map((v) => ({ viewer_id: v.viewer_id, username: (v.profiles as unknown as { username: string } | null)?.username ?? "?" }))); });
     }
     // Les 3 statuts suivants sont téléchargés pendant que celui-ci s'affiche.
     const upcoming: StatusRow[] = [];
+    const gs = groupsRef.current;
     let gi = g, si = s + 1;
-    while (upcoming.length < 3 && gi < groups.length) {
-      if (si < groups[gi].items.length) upcoming.push(groups[gi].items[si++]); else { gi++; si = 0; }
+    while (upcoming.length < 3 && gi < gs.length) {
+      if (si < gs[gi].items.length) upcoming.push(gs[gi].items[si++]); else { gi++; si = 0; }
     }
     const paths = upcoming.filter((u) => u.media_path && needsMedia(u));
     if (paths.length) signMany("statuses", paths.map((u) => u.media_path!)).then((m) => paths.forEach((u) => { if (u.kind === "image") preloadImage(m[u.media_path!]); else preloadVideo(m[u.media_path!]); }));
     return () => { alive = false; };
-  }, [item, meId, onSeen, g, s, groups]);
+    // Relancé uniquement quand on change réellement de statut.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id, meId]);
 
   // Chrono des images, textes et liens : avance seulement quand le contenu est prêt et que personne n'appuie dessus.
   useEffect(() => {
-    if (!item || item.kind === "video" || !ready || paused || showViewers) return;
+    if (!item || item.kind === "video" || !ready || paused || typing || showViewers) return;
     const total = durationOf(item);
     let raf = 0; let last = performance.now();
     const tick = (now: number) => {
@@ -89,18 +99,38 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [item, ready, paused, showViewers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id, ready, paused, typing, showViewers]);
 
   // Vidéo : pause quand on maintient le doigt.
   useEffect(() => {
     const v = video.current; if (!v) return;
-    if (paused || showViewers) v.pause(); else v.play().catch(() => {});
-  }, [paused, showViewers, mediaUrl]);
+    if (paused || typing || showViewers) v.pause(); else v.play().catch(() => {});
+  }, [paused, typing, showViewers, mediaUrl]);
 
   async function react(emoji: string) {
     if (!item) return;
     const { error } = await supabase.from("status_reactions").upsert({ status_id: item.id, user_id: meId, emoji });
     setSent(error ? "Réaction impossible" : `${emoji} envoyé`);
+  }
+
+  /** Répond au statut : le message part dans la discussion privée avec l'auteur (comme sur WhatsApp). */
+  async function reply() {
+    const text = replyText.trim();
+    if (!item || !text || replyBusy) return;
+    setReplyBusy(true); setSent("");
+    const snippet = (t: string | null, n = 80) => (t && t.length > n ? `${t.slice(0, n)}…` : t ?? "");
+    const quote = item.kind === "text" ? `« ${snippet(item.body)} »`
+      : item.kind === "image" ? `📷 Photo${item.body ? ` : ${snippet(item.body, 60)}` : ""}`
+      : item.kind === "video" ? `🎥 Vidéo${item.body ? ` : ${snippet(item.body, 60)}` : ""}`
+      : item.kind === "quiz" ? `🧠 Quiz : ${item.quizzes?.title ?? ""}` : `🔗 ${snippet(item.body || item.link_url, 60)}`;
+    const { data: cid, error: e1 } = await supabase.rpc("start_direct_chat", { p_other: item.user_id });
+    if (e1 || !cid) { setReplyBusy(false); return setSent("Réponse impossible"); }
+    const { error: e2 } = await supabase.rpc("send_message", { p_conv: cid, p_kind: "text", p_body: `↩️ Réponse à ton statut ${quote}\n\n${text}`, p_media_path: null, p_duration_ms: null, p_quiz: null, p_challenge: null });
+    setReplyBusy(false);
+    if (e2) return setSent("Réponse impossible");
+    setReplyText(""); setTyping(false);
+    router.push(`/messages/${cid}`);
   }
 
   async function remove() {
@@ -193,9 +223,17 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-center gap-3">
-            {EMOJIS.map((e) => <button key={e} onClick={() => react(e)} className="text-2xl transition active:scale-125" aria-label={`Réagir ${e}`}>{e}</button>)}
-            {sent && <span className="text-xs opacity-80">{sent}</span>}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-center gap-3">
+              {EMOJIS.map((e) => <button key={e} onClick={() => react(e)} className="text-2xl transition active:scale-125" aria-label={`Réagir ${e}`}>{e}</button>)}
+              {sent && <span className="text-xs opacity-80">{sent}</span>}
+            </div>
+            <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); reply(); }}>
+              <input value={replyText} onChange={(e) => setReplyText(e.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+                maxLength={1000} placeholder={`Répondre à ${group.username}…`} aria-label="Répondre au statut" enterKeyHint="send"
+                className="min-w-0 flex-1 rounded-full border border-white/40 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-white/60 outline-none focus:border-white" />
+              <button type="submit" disabled={!replyText.trim() || replyBusy} onMouseDown={(e) => e.preventDefault()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-black disabled:opacity-40" aria-label="Envoyer la réponse"><Send size={18} /></button>
+            </form>
           </div>
         )}
       </div>

@@ -7,6 +7,7 @@ import { getUid } from "@/lib/session";
 import { supabase } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/image";
 import { sniffBlob } from "@/lib/filecheck";
+import { cacheGet, cacheSet } from "@/lib/cache";
 import QuizGrid, { fetchGridQuizzes, type GridQuiz } from "@/components/QuizGrid";
 import { confirmDialog } from "@/components/ui/Dialog";
 
@@ -36,8 +37,16 @@ export default function ProfilePage() {
     ]);
     if (pr.data) { setP(pr.data); setName(pr.data.username); setBio(pr.data.bio ?? ""); }
     setQuizzes(qz); setRecs(rc.data ?? []); setFollowers(fr.count ?? 0); setFollowing(fg.count ?? 0);
+    if (pr.data) cacheSet(`profile:${uid}`, { p: pr.data, quizzes: qz, recs: rc.data ?? [], followers: fr.count ?? 0, following: fg.count ?? 0 });
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    // Affichage immédiat de la dernière version connue, puis actualisation.
+    getUid().then((uid) => {
+      const c = uid ? cacheGet<{ p: Profile; quizzes: MyQuiz[]; recs: Rec[]; followers: number; following: number }>(`profile:${uid}`) : undefined;
+      if (c) { setP((cur) => cur ?? c.p); setName(c.p.username); setBio(c.p.bio ?? ""); setQuizzes(c.quizzes); setRecs(c.recs); setFollowers(c.followers); setFollowing(c.following); }
+    });
+    load();
+  }, []);
 
   async function saveProfile() {
     if (!p) return;
@@ -66,7 +75,7 @@ export default function ProfilePage() {
       if (error) { await supabase.storage.from("avatars").remove([path]); throw new Error(error.message); }
       const old = ownPath(p.avatar_url);
       if (old) await supabase.storage.from("avatars").remove([old]);
-      setP({ ...p, avatar_url: url });
+      setP({ ...p, avatar_url: url }); load();
     } catch (e) { setMsg(e instanceof Error ? e.message : "Échec de l'envoi."); }
     setPhotoBusy(false);
   }
@@ -77,7 +86,7 @@ export default function ProfilePage() {
     setPhotoBusy(true); setMsg("");
     const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", p.id);
     if (error) setMsg(error.message);
-    else { const old = ownPath(p.avatar_url); if (old) await supabase.storage.from("avatars").remove([old]); setP({ ...p, avatar_url: null }); }
+    else { const old = ownPath(p.avatar_url); if (old) await supabase.storage.from("avatars").remove([old]); setP({ ...p, avatar_url: null }); load(); }
     setPhotoBusy(false);
   }
 
