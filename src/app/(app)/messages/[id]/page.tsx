@@ -11,6 +11,7 @@ import { type Member, type Msg } from "@/lib/chat";
 import { refreshUnread, useLive } from "@/lib/live";
 import { signMany } from "@/lib/media";
 import { play } from "@/lib/sounds";
+import { reportContent } from "@/lib/report";
 import Bubble, { type Info as CardInfo, type Ticks } from "@/components/chat/Bubble";
 import Composer from "@/components/chat/Composer";
 import ConvInfo from "@/components/chat/ConvInfo";
@@ -258,6 +259,7 @@ export default function Conversation({ params }: { params: Promise<{ id: string 
                   ticks={ticks(m)} voiceUrl={m.media_path ? voiceUrls[m.media_path] ?? null : null} info={cards}
                   onSelect={() => setSelected(selected === m.id ? null : m.id)} onRetry={() => retry(m)} />
                 {selected === m.id && m.sender_id === me && !m.pending && <div className="mt-1 flex justify-end"><button className="text-xs font-semibold underline" style={{ color: "var(--bad)" }} onClick={() => removeMsg(m)}>Supprimer</button></div>}
+                {selected === m.id && m.sender_id !== me && <div className="mt-1 flex"><button className="text-xs font-semibold underline" style={{ color: "var(--bad)" }} onClick={() => { setSelected(null); reportContent("message", m.id); }}>Signaler ce message</button></div>}
               </div>
             );
           })}

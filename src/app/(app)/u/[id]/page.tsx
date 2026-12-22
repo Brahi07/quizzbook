@@ -4,7 +4,8 @@ import Link from "next/link";
 import { Flag, UserX } from "lucide-react";
 import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
 import { getUid } from "@/lib/session";
-import { promptDialog, alertDialog } from "@/components/ui/Dialog";
+import { alertDialog, confirmDialog } from "@/components/ui/Dialog";
+import { reportContent } from "@/lib/report";
 import { cacheGet, cacheSet } from "@/lib/cache";
 import QuizGrid, { fetchGridQuizzes, type GridQuiz } from "@/components/QuizGrid";
 import { supabase } from "@/lib/supabase/client";
@@ -52,11 +53,10 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
     setBusy(false);
   }
 
-  async function report() {
-    const reason = await promptDialog({ title: "Signaler ce profil", message: "Décris le problème (3 caractères min.).", ok: "Signaler", input: { type: "text", placeholder: "Motif", minLength: 3 } });
-    if (!reason) return;
-    const { error } = await supabase.rpc("report_content", { p_type: "user", p_target: id, p_reason: reason.slice(0, 500) });
-    await alertDialog(error ? error.message : "Merci, ton signalement a été envoyé.");
+  async function block() {
+    if (!(await confirmDialog({ title: "Bloquer ce joueur ?", message: "Il ne pourra plus t'écrire. Tu peux le débloquer depuis votre discussion.", ok: "Bloquer", danger: true }))) return;
+    const { error } = await supabase.from("blocks").insert({ blocker_id: me, blocked_id: id });
+    await alertDialog(error && error.code !== "23505" ? error.message : "Joueur bloqué.");
   }
 
   if (missing) return <><PageHeader title="Profil" back /><EmptyState icon={<UserX size={30} />} title="Ce joueur n'existe pas."><Link href="/u" className="btn btn-ghost">Rechercher</Link></EmptyState></>;
@@ -76,7 +76,8 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
           {[[followers, "abonnés"], [following, "abonnements"], [quizzes.length, "quiz"]].map(([n, l]) => <div key={l as string}><b className="block text-lg" style={{ color: "var(--ink)" }}>{n}</b>{l}</div>)}
         </div>
         {me && me !== id && <button className={`btn mt-4 w-full ${isFollowing ? "btn-ghost" : "btn-brand"}`} onClick={toggle} disabled={busy} aria-pressed={isFollowing}>{isFollowing ? "Abonné ✓" : "S'abonner"}</button>}
-        {me && me !== id && <button className="mt-2 flex w-full items-center justify-center gap-1.5 text-sm underline" style={{ color: "var(--mute)" }} onClick={report}><Flag size={14} />Signaler ce profil</button>}
+        {me && me !== id && <button className="mt-2 flex w-full items-center justify-center gap-1.5 text-sm underline" style={{ color: "var(--mute)" }} onClick={() => reportContent("user", id)}><Flag size={14} />Signaler ce profil</button>}
+        {me && me !== id && <button className="mt-2 w-full text-sm underline" style={{ color: "var(--mute)" }} onClick={block}>Bloquer</button>}
         <h3 className="mb-2 mt-6 font-bold">Quiz publiés</h3>
         <QuizGrid quizzes={quizzes} owner={!!me && me === id} empty="Aucun quiz publié." />
       </div>

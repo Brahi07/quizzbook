@@ -1,4 +1,5 @@
 "use client";
+import { confirmDialog } from "@/components/ui/Dialog";
 import { useEffect, useRef, useState } from "react";
 import { Brain, Mic, Plus, Send, Trash2, Trophy } from "lucide-react";
 
@@ -30,8 +31,11 @@ export default function Composer({ onText, onVoice, onCreate, disabled }: {
   async function start() {
     setErr("");
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return setErr("L'enregistrement vocal n'est pas pris en charge sur ce navigateur.");
+    // Explication avant la demande du système (seulement si le micro n'est pas déjà autorisé).
+    const perm = await navigator.permissions?.query({ name: "microphone" as PermissionName }).then((p) => p.state).catch(() => "prompt");
+    if (perm === "prompt" && !(await confirmDialog({ title: "Envoyer un vocal", message: "QuizzBook a besoin du micro, seulement pendant l'enregistrement.", ok: "Continuer" }))) return;
     let stream: MediaStream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return setErr("Autorise l'accès au micro pour envoyer un vocal."); }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return setErr("Micro refusé. Tu peux l'autoriser dans les réglages du site ; le reste fonctionne normalement."); }
     const mime = MIMES.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
     const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     chunks.current = []; cancelled.current = false; started.current = Date.now();

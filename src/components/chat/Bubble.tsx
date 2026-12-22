@@ -49,7 +49,7 @@ export default function Bubble({ m, mine, name, showName, ticks, voiceUrl, info,
     <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
       <div className="max-w-[82%]">
         {showName && !mine && <p className="mb-0.5 px-1 text-xs font-semibold" style={{ color: "var(--accent)" }}>{name}</p>}
-        <div onClick={mine && !deleted ? onSelect : undefined} className="rounded-2xl px-3 py-2 text-[15px]"
+        <div onClick={!deleted ? onSelect : undefined} className="rounded-2xl px-3 py-2 text-[15px]"
           style={{ background: mine ? "var(--brand-soft)" : "var(--card)", border: `1px solid ${mine ? "transparent" : "var(--line)"}`, borderBottomRightRadius: mine ? 4 : undefined, borderBottomLeftRadius: mine ? undefined : 4 }}>
           {deleted ? <p className="italic" style={{ color: "var(--mute)" }}>Message supprimé</p> : (
             <>

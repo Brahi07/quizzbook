@@ -3,6 +3,7 @@ import { usePathname } from "next/navigation";
 import BottomNav from "@/components/BottomNav";
 import LiveBoot from "@/components/LiveBoot";
 import GuestGate from "@/components/GuestGate";
+import ConsentGate from "@/components/ConsentGate";
 import { Loading } from "@/components/ui";
 import { useAuth } from "@/lib/auth-state";
 
@@ -15,7 +16,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="mx-auto flex h-dvh max-w-xl flex-col">
       <div className="flex min-h-0 flex-1 flex-col">
-        {!ready ? <Loading /> : loggedIn || guestOk(path) ? children : <GuestGate path={path} />}
+        {!ready ? <Loading /> : loggedIn ? <ConsentGate>{children}</ConsentGate> : guestOk(path) ? children : <GuestGate path={path} />}
       </div>
       <BottomNav />
       <LiveBoot />

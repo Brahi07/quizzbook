@@ -229,6 +229,7 @@ export default function Create() {
               <select className="field" value={aiLang} onChange={(e) => setAiLang(e.target.value)} aria-label="Langue"><option>français</option><option>anglais</option><option>arabe</option></select>
             </div>
             <p className="text-xs" style={{ color: "var(--mute)" }}>Difficulté : « {difficulty} » (réglage ci-dessous).</p>
+            <p className="text-xs" style={{ color: "var(--mute)" }}>Ton texte est envoyé à l&apos;IA de Google : n&apos;y mets aucune information personnelle. <a className="underline" href="/legal/ia" target="_blank">En savoir plus</a></p>
             <button className="btn btn-brand" onClick={generate} disabled={aiBusy}>{aiBusy ? "Génération en cours… (jusqu'à 1 min)" : aiDone ? "Relancer la génération" : "Générer"}</button>
             {aiMsg && <p className="text-sm" style={{ color: aiMsg.includes("générée") ? "var(--ok)" : "var(--accent)" }}>{aiMsg}</p>}
           </div>

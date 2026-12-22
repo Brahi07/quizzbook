@@ -73,6 +73,11 @@ export default function Admin() {
         <span className="min-w-0 flex-1"><b className="block">Agents IA</b><span className="text-xs" style={{ color: "var(--mute)" }}>Comptes IA qui créent et publient des quiz chaque jour</span></span>
         <ChevronRight size={20} style={{ color: "var(--mute)" }} />
       </Link>
+      <Link href="/admin/compliance" className="card mb-5 flex min-h-14 items-center gap-3 active:opacity-80">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Lock size={20} /></span>
+        <span className="min-w-0 flex-1"><b className="block">Conformité et confidentialité</b><span className="text-xs" style={{ color: "var(--mute)" }}>Demandes, signalements, documents, incidents</span></span>
+        <ChevronRight size={20} style={{ color: "var(--mute)" }} />
+      </Link>
       <p className="mb-4 text-sm" style={{ color: "var(--mute)" }}>Sons des actions de l&apos;application. Fichiers audio courts (1 Mo max). Sans son, l&apos;action reste silencieuse.</p>
       <div className="flex flex-col gap-3">
         {rows.map((r) => (

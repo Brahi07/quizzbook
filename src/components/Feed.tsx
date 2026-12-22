@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Brain, Check, Heart, Search, Send, Share2, Trophy, Volume2, VolumeX, X } from "lucide-react";
+import { Bell, Brain, Check, Heart, Search, Send, Share2, Trophy, Volume2, VolumeX, X, Flag } from "lucide-react";
+import { reportContent } from "@/lib/report";
 import { supabase } from "@/lib/supabase/client";
 import type { FeedQuiz } from "@/lib/types";
 import { isMuted, loadSounds, play, setMuted } from "@/lib/sounds";
@@ -240,6 +241,7 @@ export default function Feed() {
                       <Heart size={20} fill={isLiked ? "currentColor" : "none"} />{q.like_count}
                     </button>
                     <button onClick={() => share(q)} className="btn !px-2 text-sm" aria-label="Partager"><Share2 size={20} /></button>
+                    <button onClick={() => (loggedIn ? reportContent("quiz", q.id) : setPrompt("signaler un quiz"))} className="btn !px-2 text-sm" aria-label="Signaler ce quiz"><Flag size={18} /></button>
                     <button onClick={() => (loggedIn ? setSharing(q) : setPrompt("envoyer un quiz dans une discussion"))} className="btn !px-2 text-sm" aria-label="Envoyer dans un chat"><Send size={20} /></button>
                     <Link href={`/defis/new?quiz=${q.id}`} onClick={(e) => { if (!loggedIn) { e.preventDefault(); setPrompt("lancer un défi"); } }} className="btn ml-auto text-sm" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Trophy size={18} />Défier</Link>
                   </div>

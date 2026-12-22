@@ -4,7 +4,7 @@ import { Lock, LogIn, UserPlus, X } from "lucide-react";
 
 const WHAT: [string, string][] = [
   ["/defis", "Les défis"], ["/create", "La création de quiz"], ["/messages", "La messagerie"], ["/notifications", "Les notifications"],
-  ["/profile", "Ton profil"], ["/settings", "Les paramètres"], ["/status", "Les statuts"], ["/u", "Les profils des joueurs"], ["/admin", "L'espace admin"],
+  ["/profile", "Ton profil"], ["/settings", "Les paramètres"], ["/privacy", "La confidentialité"], ["/status", "Les statuts"], ["/u", "Les profils des joueurs"], ["/admin", "L'espace admin"],
 ];
 const label = (path: string) => WHAT.find(([p]) => path.startsWith(p))?.[1] ?? "Cette fonctionnalité";
 

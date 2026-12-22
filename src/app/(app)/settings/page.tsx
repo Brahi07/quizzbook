@@ -2,12 +2,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, KeyRound, LogOut, Search, Volume2, CircleDashed, Trash2 } from "lucide-react";
+import { ChevronRight, KeyRound, LogOut, Search, Volume2, CircleDashed, Trash2, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { isMuted, setMuted } from "@/lib/sounds";
 import { getThemePref, saveTheme, type ThemePref } from "@/lib/theme";
 import { confirmDialog, promptDialog } from "@/components/ui/Dialog";
 import { PageHeader } from "@/components/ui";
+import { accountAction } from "@/lib/account";
 import InstallButton from "@/components/InstallButton";
 
 const THEMES: { id: ThemePref; label: string }[] = [{ id: "light", label: "Clair" }, { id: "dark", label: "Sombre" }, { id: "auto", label: "Auto" }];
@@ -47,11 +48,12 @@ export default function Settings() {
     return true;
   }
   async function deleteAccount() {
-    if (!(await confirmDialog({ title: "Supprimer ton compte ?", message: "Tes quiz, statuts, messages et données seront supprimés définitivement.", ok: "Continuer", danger: true }))) return;
+    if (!(await confirmDialog({ title: "Supprimer ton compte ?", message: "Tes quiz, statuts, messages, photos, vocaux et données seront supprimés définitivement.", ok: "Continuer", danger: true }))) return;
     if (!(await reauth())) return;
-    const { error } = await supabase.rpc("delete_my_account");
-    if (error) return setMsg(error.message);
-    await supabase.auth.signOut(); router.replace("/signup"); router.refresh();
+    setMsg("Suppression en cours…");
+    const err = await accountAction({ action: "delete_me" });
+    if (err) return setMsg(err);
+    await supabase.auth.signOut({ scope: "local" }); router.replace("/signup"); router.refresh();
   }
   async function logout() {
     if (!(await confirmDialog({ title: "Se déconnecter ?", ok: "Se déconnecter", danger: true }))) return;
@@ -75,7 +77,8 @@ export default function Settings() {
           <Link href="/u" className={ROW} style={{ borderColor: "var(--line)" }}><Search size={20} /><span className="flex-1">Trouver des joueurs</span>{chevron}</Link>
           <Link href="/status/new" className={ROW} style={{ borderColor: "var(--line)" }}><CircleDashed size={20} /><span className="flex-1">Publier un statut</span>{chevron}</Link>
           <button className={ROW} style={{ borderColor: "var(--line)" }} onClick={changePassword}><KeyRound size={20} /><span className="flex-1">Changer le mot de passe</span>{chevron}</button>
-          {isAdmin && <Link href="/admin" className={ROW} style={{ borderColor: "var(--line)" }}><Volume2 size={20} /><span className="flex-1">Espace admin (sons)</span>{chevron}</Link>}
+          <Link href="/privacy" className={ROW} style={{ borderColor: "var(--line)" }}><ShieldCheck size={20} /><span className="flex-1">Confidentialité et autorisations</span>{chevron}</Link>
+          {isAdmin && <Link href="/admin" className={ROW} style={{ borderColor: "var(--line)" }}><Volume2 size={20} /><span className="flex-1">Espace admin</span>{chevron}</Link>}
         </div>
         {msg && <p role="status" className="mt-3 text-sm" style={{ color: "var(--accent)" }}>{msg}</p>}
         <button className="btn btn-ghost mt-8 w-full" onClick={deleteAccount}><Trash2 size={18} />Supprimer mon compte</button>

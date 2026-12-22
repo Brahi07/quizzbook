@@ -38,3 +38,29 @@ Sauvegardes Supabase : Dashboard > Database > Backups > Restore. Les migrations 
 - Fonction serveur `agent-engine` (`verify_jwt = false`) : elle accepte soit un administrateur connecté, soit le secret interne du planificateur (coffre Vault), qui ne permet que de lancer une tâche déjà enregistrée.
 - Planification : `pg_cron` (`agent-tick` chaque minute, `agent-prune` chaque nuit).
 - Les sujets, les faits issus du web et le texte généré sont traités comme des données.
+
+## Conformité et données personnelles (22/12/2026)
+
+Migrations 0022 à 0024 et fonction Edge `account`. Ceci n'atteste pas la conformité juridique.
+
+### Inventaire des traitements (base du registre à valider)
+
+| Données | Finalité | Où | Accès | Conservation |
+|---|---|---|---|---|
+| E-mail, mot de passe haché | compte | Supabase Auth (Paris) | titulaire, admin | jusqu'à suppression |
+| Profil (pseudo, nom, photo) | réseau social | Supabase (Paris) | public | jusqu'à suppression |
+| Quiz, réponses, scores, défis | jeu | Supabase | selon RLS | jusqu'à suppression |
+| Messages, vocaux, fonds de discussion | messagerie | Supabase, stockage privé | membres | jusqu'à suppression (pas de chiffrement de bout en bout) |
+| Statuts | partage | Supabase, stockage privé | selon visibilité | restent stockés après expiration |
+| Consentements, demandes de droits | preuve, suivi | Supabase | titulaire, admin | demandes closes : 3 ans |
+| Visites, installations | audience (consentement) | Supabase | admin | visites : 13 mois |
+| Texte envoyé à l'IA | génération de quiz | Google Gemini | Google | selon les conditions Gemini |
+| Journaux techniques | sécurité | Vercel, Supabase | fournisseurs | selon le fournisseur |
+
+Transferts hors Burkina Faso : Supabase (France), Vercel (fonctions à Paris, réseau mondial), Google.
+
+### À faire hors code
+- Formalités auprès de la CIL (ou de l'ARCOD une fois installée), dont les transferts.
+- Faire valider les textes par un juriste (loi 037-2026/ALP : texte officiel non consulté).
+- Accepter/archiver les accords de traitement de Supabase, Vercel et Google ; offre Gemini payante.
+- Définir la procédure en cas de violation de données ; évaluer DPO et analyse d'impact.

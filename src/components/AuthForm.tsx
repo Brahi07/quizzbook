@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
+import ConsentCheck from "@/components/ConsentForm";
 import InstallButton from "@/components/InstallButton";
 import { safeNext } from "@/lib/safe-next";
 import { Logo } from "@/components/ui";
@@ -16,6 +17,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+  const [adult, setAdult] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -29,6 +31,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           const { error: e2 } = await supabase.auth.signInWithPassword({ email, password });
           if (e2) { setBusy(false); return setError("Compte créé, mais la connexion automatique a échoué. Connecte-toi."); }
         }
+        // En cas d'échec, l'écran d'acceptation s'affichera à l'entrée de l'application.
+        await supabase.rpc("accept_legal", { p_adult: adult });
         router.replace(next); router.refresh();
       }
     } else {
@@ -63,6 +67,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         )}
         <input className="field" type="email" placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
         <input className="field" type="password" placeholder="Mot de passe (6 caractères min.)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required autoComplete={mode === "login" ? "current-password" : "new-password"} />
+        {mode === "signup" && <ConsentCheck checked={adult} onChange={setAdult} />}
         {error && <p className="text-sm" style={{ color: "var(--bad)" }}>{error}</p>}
         {info && <p className="text-sm" style={{ color: "var(--accent)" }}>{info}</p>}
         <button className="btn btn-brand" disabled={busy}>{busy ? "…" : mode === "login" ? "Se connecter" : "Créer mon compte"}</button>
@@ -73,6 +78,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <button className="btn btn-ghost" onClick={() => oauth("google")}>Continuer avec Google</button>
         <button className="btn btn-ghost" onClick={() => oauth("apple")}>Continuer avec Apple</button>
       </div>
+      <p className="text-center text-xs" style={{ color: "var(--mute)" }}><Link className="underline" href="/legal">Conditions, confidentialité et mentions légales</Link></p>
       <Link href="/" className="-mt-2 text-center text-sm font-semibold underline">Continuer sans compte</Link>
       <p className="text-center text-sm" style={{ color: "var(--mute)" }}>
         {mode === "login" ? <>Pas encore de compte ? <Link className="underline" href="/signup">Inscris-toi</Link></> : <>Déjà inscrit ? <Link className="underline" href="/login">Connecte-toi</Link></>}

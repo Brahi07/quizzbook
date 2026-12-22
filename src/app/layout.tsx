@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import AppBoot from "@/components/AppBoot";
+import AnalyticsBanner from "@/components/AnalyticsBanner";
 import { DialogHost } from "@/components/ui/Dialog";
 import { BOOT_SCRIPT } from "@/lib/theme";
 
@@ -19,6 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-dvh antialiased">
         {children}
         <AppBoot />
+        <AnalyticsBanner />
         <DialogHost />
       </body>
     </html>

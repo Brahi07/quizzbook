@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, ExternalLink, Play, Send, Trash2, X } from "lucide-react";
+import { Eye, ExternalLink, Play, Send, Trash2, X, Flag } from "lucide-react";
+import { reportContent } from "@/lib/report";
 import { supabase } from "@/lib/supabase/client";
 import type { StatusRow } from "@/lib/types";
 import { confirmDialog } from "@/components/ui/Dialog";
@@ -172,6 +173,7 @@ export default function StoryViewer({ groups, startGroup, meId, onClose, onSeen 
           <div className="flex-1"><p className="text-sm font-semibold leading-tight">{mine ? "Mon statut" : group.username}</p>
             <p className="text-[11px] opacity-70">{new Date(item.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</p></div>
           {mine && <button onClick={remove} className="p-2" aria-label="Supprimer"><Trash2 size={20} /></button>}
+          {!mine && <button onClick={() => reportContent("status", item.id)} className="p-2" aria-label="Signaler ce statut"><Flag size={20} /></button>}
           <button onClick={onClose} className="p-2" aria-label="Fermer"><X size={24} /></button>
         </div>
       </div>
