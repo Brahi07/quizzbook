@@ -6,13 +6,14 @@ import { Bot, Pause, Play, RotateCcw, Trash2, Zap } from "lucide-react";
 import AgentForm from "@/components/admin/AgentForm";
 import { Avatar, EmptyState, Loading, PageHeader } from "@/components/ui";
 import { confirmDialog } from "@/components/ui/Dialog";
-import { DEFAULT_AGENT, STATUS_LABELS, fmtDate, uploadAgentPhoto, type AgentConfig } from "@/lib/agents";
+import { DEFAULT_AGENT, STATUS_LABELS, fmtDate, setAgentBackground, uploadAgentPhoto, type AgentConfig } from "@/lib/agents";
+import { publicBgUrl } from "@/lib/media";
 import { supabase } from "@/lib/supabase/client";
 
 type Stats = {
   quizzes_total: number; quizzes_today: number; questions_total: number; plays: number; likes: number; comments: number; followers: number;
   pending: number; failed_total: number; next_at: string | null; last_published_at: string | null; tokens_month: number; attempts_24h: number;
-  agent: AgentConfig & { id: string; user_id: string; status: string };
+  agent: AgentConfig & { id: string; user_id: string; status: string; bg_image_path: string | null };
   profile: { name: string; avatar_url: string | null; qb_id: string; bio: string | null };
 };
 type Job = { id: string; status: string; scheduled_for: string; finished_at: string | null; attempts: number; error: string | null; quiz_id: string | null; topic: string | null };
@@ -146,12 +147,13 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
 
         {tab === "reglages" && !retired && (
           <div className="mt-3">
-            <AgentForm key={a.id} initial={initial} photoUrl={s.profile.avatar_url} submitLabel="Enregistrer" onSubmit={async (c, photo) => {
+            <AgentForm key={a.id} initial={initial} photoUrl={s.profile.avatar_url} backgroundUrl={publicBgUrl(a.bg_image_path)} submitLabel="Enregistrer" onSubmit={async (c, photo, background) => {
               const p: Record<string, unknown> = { ...c };
               if (c.handle === s.profile.qb_id.replace(/^QB-/, "")) delete p.handle;
               const { error } = await supabase.rpc("admin_agent_update", { p_agent: id, p });
               if (error) throw new Error(error.message);
               if (photo) await uploadAgentPhoto(id, a.user_id, photo);
+              if (background !== undefined) await setAgentBackground(id, a.user_id, background);
               await load();
             }} />
             <button className="btn btn-danger mt-4 w-full" disabled={busy} onClick={retire}><Trash2 size={16} />Archiver l&apos;agent</button>

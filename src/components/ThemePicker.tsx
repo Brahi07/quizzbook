@@ -3,12 +3,12 @@ import { Check } from "lucide-react";
 import { THEME_LIST, type ThemeId, answerStyle, themeStyle } from "@/lib/quiz-themes";
 
 /** Choix du thème d'un quiz : cartes de prévisualisation + aperçu en grand de la question. */
-export default function ThemePicker({ value, onChange, title }: { value: ThemeId; onChange: (t: ThemeId) => void; title: string }) {
+export default function ThemePicker({ value, onChange, title, label = "Choisir le thème de mon quiz" }: { value: ThemeId; onChange: (t: ThemeId) => void; title: string; label?: string }) {
   const style = themeStyle(value);
   const over = !!style;
   return (
     <div>
-      <p className="mb-1 text-sm font-semibold">Choisir le thème de mon quiz</p>
+      <p className="mb-1 text-sm font-semibold">{label}</p>
       <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1" role="radiogroup" aria-label="Thème du quiz">
         {THEME_LIST.map((t) => {
           const s = themeStyle(t.id);

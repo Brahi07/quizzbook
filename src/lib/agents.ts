@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/image";
+import type { ThemeId } from "@/lib/quiz-themes";
 import { sniffBlob } from "@/lib/filecheck";
 
 export type AgentConfig = {
@@ -8,6 +9,7 @@ export type AgentConfig = {
   language: string; subtopics: string[]; explanations: boolean; use_web: boolean;
   schedule_mode: "auto" | "fixed"; fixed_times: string[]; window_start: string; window_end: string; days: number[];
   timezone: string; pauses: { from: string; to: string }[]; max_attempts: number; max_attempts_per_day: number;
+  theme_mode: "auto" | "fixed"; theme: ThemeId;
 };
 
 export const DEFAULT_AGENT: AgentConfig = {
@@ -16,6 +18,7 @@ export const DEFAULT_AGENT: AgentConfig = {
   language: "français", subtopics: [], explanations: true, use_web: false,
   schedule_mode: "auto", fixed_times: ["08:00", "13:00", "20:00"], window_start: "08:00", window_end: "21:00", days: [1, 2, 3, 4, 5, 6, 7],
   timezone: "Africa/Ouagadougou", pauses: [], max_attempts: 3, max_attempts_per_day: 15,
+  theme_mode: "auto", theme: "default",
 };
 
 export const SPECIALTIES = ["SVT et sciences naturelles", "Culture générale", "Football", "Cinéma et séries", "Histoire et géographie", "Mathématiques", "Physique-chimie", "Technologie et informatique", "Musique", "Littérature", "Actualités", "Éducation et apprentissage"];
@@ -49,4 +52,20 @@ export async function uploadAgentPhoto(agentId: string, userId: string, file: Fi
   const { error } = await supabase.rpc("admin_agent_set_avatar", { p_agent: agentId, p_url: url });
   if (error) { await supabase.storage.from("avatars").remove([path]); throw new Error(error.message); }
   return url;
+}
+
+/** Envoie l'image de fond d'un agent (utilisée à la place des thèmes), ou la retire avec file = null. */
+export async function setAgentBackground(agentId: string, userId: string, file: File | null): Promise<void> {
+  let path: string | null = null;
+  if (file) {
+    const blob = await compressImage(file);
+    const type = await sniffBlob(blob, "image");
+    if (!type || !["image/jpeg", "image/png", "image/webp"].includes(type)) throw new Error("Ce fichier n'est pas une image JPG, PNG ou WebP.");
+    if (blob.size > 5 * 1024 * 1024) throw new Error("Image de fond trop lourde (5 Mo maximum).");
+    path = `${userId}/agent-${Date.now()}.${type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg"}`;
+    const up = await supabase.storage.from("quiz-backgrounds").upload(path, blob, { contentType: type, upsert: false, cacheControl: "31536000" });
+    if (up.error) throw new Error(up.error.message);
+  }
+  const { error } = await supabase.rpc("admin_agent_set_background", { p_agent: agentId, p_path: path });
+  if (error) throw new Error(error.message);
 }

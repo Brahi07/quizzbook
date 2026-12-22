@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ImagePlus, Plus, X } from "lucide-react";
+import ThemePicker from "@/components/ThemePicker";
 import { Avatar } from "@/components/ui";
 import { AUDIENCE_LABELS, SPECIALTIES, TIMEZONES, type AgentConfig } from "@/lib/agents";
 
@@ -14,15 +15,18 @@ function Label({ text, children }: { text: string; children: React.ReactNode }) 
   return <label className="flex min-w-0 flex-col gap-1 text-sm" style={{ color: "var(--mute)" }}>{text}{children}</label>;
 }
 
-export default function AgentForm({ initial, photoUrl, submitLabel, onSubmit }: {
-  initial: AgentConfig; photoUrl?: string | null; submitLabel: string;
-  onSubmit: (c: AgentConfig, photo: File | null) => Promise<void>;
+export default function AgentForm({ initial, photoUrl, backgroundUrl, submitLabel, onSubmit }: {
+  initial: AgentConfig; photoUrl?: string | null; backgroundUrl?: string | null; submitLabel: string;
+  /** background : un fichier = nouvelle image ; null = retirer l'image ; undefined = ne rien changer. */
+  onSubmit: (c: AgentConfig, photo: File | null, background: File | null | undefined) => Promise<void>;
 }) {
   const [c, setC] = useState<AgentConfig>(initial);
   const [subs, setSubs] = useState(initial.subtopics.join(", "));
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bg, setBg] = useState<File | null | undefined>(undefined);
+  const [bgPreview, setBgPreview] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const set = <K extends keyof AgentConfig>(k: K, v: AgentConfig[K]) => setC((x) => ({ ...x, [k]: v }));
 
@@ -33,6 +37,21 @@ export default function AgentForm({ initial, photoUrl, submitLabel, onSubmit }: 
     return () => URL.revokeObjectURL(u);
   }, [photo]);
 
+  useEffect(() => {
+    if (!bg) return setBgPreview(null);
+    const u = URL.createObjectURL(bg);
+    setBgPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [bg]);
+  const bgShown = bg === null ? null : bgPreview ?? backgroundUrl ?? null;
+
+  function pickBg(f: File | null) {
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return setMsg({ ok: false, t: "Image de fond : formats acceptés JPEG, PNG ou WebP." });
+    if (f.size > 25 * 1024 * 1024) return setMsg({ ok: false, t: "Cette image est trop lourde (25 Mo maximum)." });
+    setMsg(null); setBg(f);
+  }
+
   const windowError = `L'heure de fin (${c.window_end}) doit être après l'heure de début (${c.window_start}). Pour toute la journée, choisis 00:00 à 23:59.`;
 
   async function submit(e: React.FormEvent) {
@@ -42,8 +61,8 @@ export default function AgentForm({ initial, photoUrl, submitLabel, onSubmit }: 
     if (c.schedule_mode === "auto" && badWindow) return setMsg({ ok: false, t: windowError });
     setMsg(null); setBusy(true);
     try {
-      await onSubmit({ ...c, ...(badWindow ? { window_start: "08:00", window_end: "21:00" } : {}), subtopics: subs.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20), fixed_times: c.fixed_times.filter(Boolean) }, photo);
-      setPhoto(null); setMsg({ ok: true, t: "Enregistré." });
+      await onSubmit({ ...c, ...(badWindow ? { window_start: "08:00", window_end: "21:00" } : {}), subtopics: subs.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20), fixed_times: c.fixed_times.filter(Boolean) }, photo, bg);
+      setPhoto(null); setBg(undefined); setMsg({ ok: true, t: "Enregistré." });
     } catch (err) { setMsg({ ok: false, t: err instanceof Error ? err.message : "Erreur" }); }
     setBusy(false);
   }
@@ -90,6 +109,35 @@ export default function AgentForm({ initial, photoUrl, submitLabel, onSubmit }: 
           <Label text="Langue"><input className="field" required value={c.language} onChange={(e) => set("language", e.target.value)} /></Label>
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={c.explanations} onChange={(e) => set("explanations", e.target.checked)} />Expliquer les bonnes réponses</label>
+      </Section>
+
+      <Section title="Apparence des quiz">
+        <div className="flex flex-col gap-2">
+          <span className="text-sm" style={{ color: "var(--mute)" }}>Image de fond (remplace les thèmes)</span>
+          {bgShown && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={bgShown} alt="Image de fond de l'agent" className="h-40 w-full rounded-xl object-cover" />
+          )}
+          <div className="flex gap-2">
+            <label className="btn btn-ghost flex-1 cursor-pointer text-sm">
+              <ImagePlus size={16} />{bgShown ? "Changer l'image" : "Choisir une image"}
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { pickBg(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+            </label>
+            {bgShown && <button type="button" className="btn btn-ghost text-sm" onClick={() => setBg(backgroundUrl ? null : undefined)}><X size={16} />Retirer</button>}
+          </div>
+        </div>
+        {bgShown ? (
+          <p className="text-sm" style={{ color: "var(--mute)" }}>Tous les nouveaux quiz de cet agent utiliseront cette image. Retire-la pour revenir aux thèmes.</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {(["fixed", "auto"] as const).map((m) => <button key={m} type="button" aria-pressed={c.theme_mode === m} className={`btn text-sm ${c.theme_mode === m ? "btn-brand" : "btn-ghost"}`} onClick={() => set("theme_mode", m)}>{m === "fixed" ? "Thème unique" : "Au choix de l'agent"}</button>)}
+            </div>
+            {c.theme_mode === "fixed"
+              ? <ThemePicker value={c.theme} onChange={(t) => set("theme", t)} title="" label="Thème de tous ses quiz" />
+              : <p className="text-sm" style={{ color: "var(--mute)" }}>L&apos;agent choisit un thème adapté au sujet à chaque publication.</p>}
+          </>
+        )}
       </Section>
 
       <Section title="Calendrier">
