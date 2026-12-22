@@ -33,11 +33,16 @@ export default function AgentForm({ initial, photoUrl, submitLabel, onSubmit }: 
     return () => URL.revokeObjectURL(u);
   }, [photo]);
 
+  const windowError = `L'heure de fin (${c.window_end}) doit être après l'heure de début (${c.window_start}). Pour toute la journée, choisis 00:00 à 23:59.`;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // La base impose début < fin. En mode « heures fixes » la plage ne sert pas : on n'envoie jamais de valeurs incohérentes.
+    const badWindow = c.window_start >= c.window_end;
+    if (c.schedule_mode === "auto" && badWindow) return setMsg({ ok: false, t: windowError });
     setMsg(null); setBusy(true);
     try {
-      await onSubmit({ ...c, subtopics: subs.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20), fixed_times: c.fixed_times.filter(Boolean) }, photo);
+      await onSubmit({ ...c, ...(badWindow ? { window_start: "08:00", window_end: "21:00" } : {}), subtopics: subs.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20), fixed_times: c.fixed_times.filter(Boolean) }, photo);
       setPhoto(null); setMsg({ ok: true, t: "Enregistré." });
     } catch (err) { setMsg({ ok: false, t: err instanceof Error ? err.message : "Erreur" }); }
     setBusy(false);
@@ -102,9 +107,13 @@ export default function AgentForm({ initial, photoUrl, submitLabel, onSubmit }: 
             {c.fixed_times.length < 20 && <button type="button" className="btn btn-ghost text-sm" onClick={() => set("fixed_times", [...c.fixed_times, "12:00"])}><Plus size={16} />Ajouter un horaire</button>}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3">
-            <Label text="Début"><input className="field" type="time" required value={c.window_start} onChange={(e) => set("window_start", e.target.value)} /></Label>
-            <Label text="Fin"><input className="field" type="time" required value={c.window_end} onChange={(e) => set("window_end", e.target.value)} /></Label>
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-3">
+              <Label text="Début"><input className="field" type="time" required value={c.window_start} onChange={(e) => set("window_start", e.target.value)} /></Label>
+              <Label text="Fin (le même jour)"><input className="field" type="time" required value={c.window_end} onChange={(e) => set("window_end", e.target.value)} /></Label>
+            </div>
+            {c.window_start >= c.window_end && <p role="alert" className="text-sm" style={{ color: "var(--bad)" }}>{windowError}</p>}
+            <button type="button" className="btn btn-ghost text-sm" onClick={() => setC((x) => ({ ...x, window_start: "00:00", window_end: "23:59" }))}>Toute la journée</button>
           </div>
         )}
         <div className="flex justify-between gap-1" role="group" aria-label="Jours de publication">
