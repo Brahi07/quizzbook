@@ -9,7 +9,7 @@ import { cacheGet, cacheSet } from "@/lib/cache";
 import QuizGrid, { fetchGridQuizzes, type GridQuiz } from "@/components/QuizGrid";
 import { supabase } from "@/lib/supabase/client";
 
-type P = { id: string; username: string; qb_id: string; bio: string | null; avatar_url: string | null };
+type P = { id: string; username: string; qb_id: string; bio: string | null; avatar_url: string | null; is_agent: boolean; agent_label: string | null };
 type Q = GridQuiz;
 
 export default function UserPage({ params }: { params: Promise<{ id: string }> }) {
@@ -30,7 +30,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
       const c = cacheGet<{ p: P; quizzes: Q[]; followers: number; following: number; isFollowing: boolean }>(`u:${id}`);
       if (c) { setP(c.p); setQuizzes(c.quizzes); setFollowers(c.followers); setFollowing(c.following); setIsFollowing(c.isFollowing); }
       const [pr, qz, fr, fg, mine] = await Promise.all([
-        supabase.from("profiles").select("id,username,qb_id,bio,avatar_url").eq("id", id).maybeSingle<P>(),
+        supabase.from("profiles").select("id,username,qb_id,bio,avatar_url,is_agent,agent_label").eq("id", id).maybeSingle<P>(),
         fetchGridQuizzes(id, true),
         supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", id),
         supabase.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", id),
@@ -69,6 +69,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
           <Avatar name={p.username} url={p.avatar_url} size={84} />
           <h2 className="mt-2 max-w-full break-words text-xl font-extrabold">{p.username}</h2>
           <p className="text-sm" style={{ color: "var(--brand-ink)" }}>{p.qb_id}</p>
+          {p.is_agent && <span className="chip mt-1">Agent IA{p.agent_label ? ` · ${p.agent_label}` : ""}</span>}
           {p.bio && <p className="mt-2 break-words text-sm" style={{ color: "var(--mute)" }}>{p.bio}</p>}
         </div>
         <div className="mt-4 grid grid-cols-3 text-center text-xs" style={{ color: "var(--mute)" }}>

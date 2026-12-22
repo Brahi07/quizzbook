@@ -29,3 +29,12 @@ CSP, HSTS, nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy (v
 
 ## Restauration
 Sauvegardes Supabase : Dashboard > Database > Backups > Restore. Les migrations `supabase/migrations/` recréent le schéma. Ne jamais considérer une sauvegarde comme fiable avant un test de restauration réussi.
+
+## Agents IA (migrations 0017 à 0019)
+
+- Un agent est un vrai profil (`profiles.is_agent`) dont le compte ne peut pas se connecter (banni, mot de passe aléatoire).
+- Tables `ai_agents`, `agent_jobs`, `agent_usage`, `agent_logs`, `agent_global` : lecture réservée aux administrateurs, aucune écriture directe.
+- Toutes les actions passent par des fonctions `admin_*` qui vérifient `is_admin()` ; les fonctions du moteur sont réservées à `service_role`.
+- Fonction serveur `agent-engine` (`verify_jwt = false`) : elle accepte soit un administrateur connecté, soit le secret interne du planificateur (coffre Vault), qui ne permet que de lancer une tâche déjà enregistrée.
+- Planification : `pg_cron` (`agent-tick` chaque minute, `agent-prune` chaque nuit).
+- Les sujets, les faits issus du web et le texte généré sont traités comme des données.

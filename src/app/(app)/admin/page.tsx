@@ -2,7 +2,7 @@
 import { sniffBlob } from "@/lib/filecheck";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, ChevronRight, Lock, Play, Trash2, Upload } from "lucide-react";
+import { BarChart3, Bot, ChevronRight, Lock, Play, Trash2, Upload } from "lucide-react";
 import { confirmDialog } from "@/components/ui/Dialog";
 import { EmptyState, Loading, PageHeader } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
@@ -66,6 +66,11 @@ export default function Admin() {
       <Link href="/admin/stats" className="card mb-5 flex min-h-14 items-center gap-3 active:opacity-80">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><BarChart3 size={20} /></span>
         <span className="min-w-0 flex-1"><b className="block">Statistiques</b><span className="text-xs" style={{ color: "var(--mute)" }}>Visites, installations, quiz et défis joués, publications</span></span>
+        <ChevronRight size={20} style={{ color: "var(--mute)" }} />
+      </Link>
+      <Link href="/admin/agents" className="card mb-5 flex min-h-14 items-center gap-3 active:opacity-80">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full" style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}><Bot size={20} /></span>
+        <span className="min-w-0 flex-1"><b className="block">Agents IA</b><span className="text-xs" style={{ color: "var(--mute)" }}>Comptes IA qui créent et publient des quiz chaque jour</span></span>
         <ChevronRight size={20} style={{ color: "var(--mute)" }} />
       </Link>
       <p className="mb-4 text-sm" style={{ color: "var(--mute)" }}>Sons des actions de l&apos;application. Fichiers audio courts (1 Mo max). Sans son, l&apos;action reste silencieuse.</p>
