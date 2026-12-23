@@ -72,12 +72,14 @@ export const VALID = {
   rightBg: "#D9F5E6", rightBorder: "#127A4B", rightInk: "#0B3D26",
   wrongBg: "#FCE1E3", wrongBorder: "#C62F36", wrongInk: "#5C1218",
 };
-export type AnswerState = "idle" | "right" | "wrong" | "dim";
+export type AnswerState = "picked" | "idle" | "right" | "wrong" | "dim";
 
 /** Style d'une proposition de réponse. `over` = affichée sur une image ou un thème : panneau clair opaque, texte toujours lisible. */
 export function answerStyle(over: boolean, state: AnswerState): CSSProperties {
   if (state === "right") return over ? { background: VALID.rightBg, color: VALID.rightInk, border: `1.5px solid ${VALID.rightBorder}` } : { background: "var(--ok-soft)", border: "1.5px solid var(--ok)" };
   if (state === "wrong") return over ? { background: VALID.wrongBg, color: VALID.wrongInk, border: `1.5px solid ${VALID.wrongBorder}` } : { background: "var(--bad-soft)", border: "1.5px solid var(--bad)" };
+  // Réponse touchée, en attente de la correction : visible tout de suite.
+  if (state === "picked") return over ? { background: "#FFF3C4", color: "#172B3A", border: "2px solid #E0A800" } : { background: "var(--brand-soft)", border: "2px solid var(--brand)" };
   const base: CSSProperties = over
     ? { background: "rgba(255,255,255,.95)", color: "#172B3A", border: "1.5px solid rgba(23,43,58,.16)" }
     : { background: "var(--card)", border: "1.5px solid var(--line)" };

@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Brain, Check, Heart, Search, Send, Share2, Trophy, Volume2, VolumeX, X, Flag } from "lucide-react";
+import { Bell, Brain, Check, Heart, Search, Send, Share2, Trophy, Volume2, VolumeX, X, Flag, Loader2 } from "lucide-react";
 import { reportContent } from "@/lib/report";
 import { supabase } from "@/lib/supabase/client";
+import { rpcRetry } from "@/lib/rpc";
 import type { FeedQuiz } from "@/lib/types";
 import { isMuted, loadSounds, play, setMuted } from "@/lib/sounds";
 import { cacheGet, cacheSet } from "@/lib/cache";
@@ -37,6 +38,7 @@ export default function Feed() {
   const [liked, setLiked] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<Record<string, Result>>({});
   const [busyCard, setBusyCard] = useState<string | null>(null);
+  const [pendingAnswer, setPendingAnswer] = useState<string | null>(null);
   const [cardError, setCardError] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -115,11 +117,11 @@ export default function Feed() {
   async function answer(card: Card, answerId: string) {
     if (busyCard || results[card.key]) return;
     const question = card.quiz_questions[0];
-    setBusyCard(card.key);
+    setBusyCard(card.key); setPendingAnswer(answerId);
     setCardError((e) => ({ ...e, [card.key]: "" }));
     if (guestRef.current) {
       // Visiteur : correction sans compte ni enregistrement ; la suite du quiz s'ouvre ensuite sans compte.
-      const { data, error } = await supabase.rpc("guest_answer", { p_quiz: card.id, p_question: question.id, p_answer: answerId });
+      const { data, error } = await rpcRetry("guest_answer", { p_quiz: card.id, p_question: question.id, p_answer: answerId });
       if (error) { setCardError((e) => ({ ...e, [card.key]: error.message })); setBusyCard(null); return; }
       const g = data as { is_correct: boolean; correct_answer_id: string };
       setResults((s) => ({ ...s, [card.key]: { picked: answerId, correct: g.correct_answer_id, ok: g.is_correct } }));
@@ -129,7 +131,7 @@ export default function Feed() {
       return;
     }
     // Une seule requête : démarrage de la tentative + réponse verrouillée.
-    const { data, error } = await supabase.rpc("answer_first_question", { p_quiz: card.id, p_question: question.id, p_answer: answerId });
+    const { data, error } = await rpcRetry("answer_first_question", { p_quiz: card.id, p_question: question.id, p_answer: answerId });
     if (error) { setCardError((e) => ({ ...e, [card.key]: error.message })); setBusyCard(null); return; }
     const r = data as { is_correct: boolean; correct_answer_id: string; attempt_id: string };
     setResults((s) => ({ ...s, [card.key]: { picked: answerId, correct: r.correct_answer_id, ok: r.is_correct } }));
@@ -224,8 +226,9 @@ export default function Feed() {
                         return (
                           <button key={a.id} onClick={() => answer(q, a.id)} disabled={!!res || busyCard === q.key}
                             className={`flex min-h-12 items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${wrong ? "shake" : ""}`}
-                            style={answerStyle(over, right ? "right" : wrong ? "wrong" : "idle")}>
+                            style={answerStyle(over, right ? "right" : wrong ? "wrong" : !res && busyCard === q.key && pendingAnswer === a.id ? "picked" : "idle")}>
                             <span className="min-w-0 break-words">{a.text}</span>
+                            {!res && busyCard === q.key && pendingAnswer === a.id && <Loader2 size={18} className="shrink-0 animate-spin" />}
                             {right && <Check size={18} className="shrink-0" style={{ color: rightBadge(over) }} />}
                             {wrong && <X size={18} className="shrink-0" style={{ color: wrongBadge(over) }} />}
                           </button>

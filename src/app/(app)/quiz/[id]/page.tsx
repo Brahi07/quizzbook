@@ -2,10 +2,11 @@
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, RotateCcw, Send, Share2, Trophy, UserPlus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Loader2, RotateCcw, Send, Share2, Trophy, UserPlus, X } from "lucide-react";
 import { alertDialog } from "@/components/ui/Dialog";
 import { Loading } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
+import { rpcRetry } from "@/lib/rpc";
 import { loadSounds, play } from "@/lib/sounds";
 import { publicBgUrl } from "@/lib/media";
 import { answerStyle, rightBadge, themeStyle, wrongBadge } from "@/lib/quiz-themes";
@@ -34,6 +35,8 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   const [attempt, setAttempt] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<string | null>(null); const [netError, setNetError] = useState("");
+  const inFlight = useRef(false);
   const touch = useRef(0);
   const paramUsed = useRef(false);
   const finishing = useRef(false);
@@ -41,10 +44,13 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
   async function init() {
     if (guest && challengeParam) return; // les défis demandent un compte (message affiché plus bas)
     setError(""); setResult(null); setI(0); setLocked({}); finishing.current = false;
-    const { data: quiz, error: e1 } = await supabase.from("quizzes").select("title,bg_image_path,theme").eq("id", id).single();
+    // Titre et questions demandés en même temps : un aller-retour de moins avant de jouer.
+    const [{ data: quiz, error: e1 }, { data, error: e2 }] = await Promise.all([
+      supabase.from("quizzes").select("title,bg_image_path,theme").eq("id", id).single(),
+      supabase.from("quiz_questions").select("id,position,text,quiz_answers(id,position,text)").eq("quiz_id", id).order("position").returns<Q[]>(),
+    ]);
     if (e1 || !quiz) return setError("Quiz introuvable.");
     setTitle(quiz.title); setBg(publicBgUrl(quiz.bg_image_path)); setTheme(quiz.theme ?? "default");
-    const { data, error: e2 } = await supabase.from("quiz_questions").select("id,position,text,quiz_answers(id,position,text)").eq("quiz_id", id).order("position").returns<Q[]>();
     if (e2 || !data) return setError("Impossible de charger les questions.");
     const questions = data.map((q) => ({ ...q, quiz_answers: [...q.quiz_answers].sort((a, b) => a.position - b.position) }));
     setQs(questions);
@@ -110,25 +116,27 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
       setResult({ score, total: qs.length, pct: Math.round((score * 100) / Math.max(qs.length, 1)), wrong: qs.length - score, duration_ms: Date.now() - startedAt.current, new_record: false, review });
       setBusy(false); return;
     }
-    const { data, error } = await supabase.rpc("submit_attempt", { p_attempt_id: attempt, p_answers: [] });
-    if (error) { setError(error.message); finishing.current = false; }
+    setNetError("");
+    const { data, error } = await rpcRetry("submit_attempt", { p_attempt_id: attempt, p_answers: [] }, 3, 10000);
+    if (error) { setNetError("Le score n'a pas pu être envoyé. Touche « Terminer » pour réessayer."); finishing.current = false; }
     else { const r = data as Result; play(r.new_record ? "record" : "finish"); setResult(r); }
     setBusy(false);
   }
 
   async function choose(answerId: string) {
-    if (!attempt || !q || locked[q.id] || busy) return;
-    setBusy(true);
+    if (!attempt || !q || locked[q.id] || busy || inFlight.current) return;
+    // Le bouton touché s'allume avant tout échange avec le serveur.
+    inFlight.current = true; setBusy(true); setPending(answerId); setNetError("");
     const { data, error } = guest
-      ? await supabase.rpc("guest_answer", { p_quiz: id, p_question: q.id, p_answer: answerId })
-      : await supabase.rpc("answer_question", { p_attempt_id: attempt, p_question_id: q.id, p_answer_id: answerId });
-    setBusy(false);
-    if (error) return setError(error.message);
-    const r = data as { is_correct: boolean; correct_answer_id: string; explanation?: string | null };
+      ? await rpcRetry("guest_answer", { p_quiz: id, p_question: q.id, p_answer: answerId })
+      : await rpcRetry("answer_question", { p_attempt_id: attempt, p_question_id: q.id, p_answer_id: answerId });
+    inFlight.current = false; setBusy(false); setPending(null);
+    if (error) return setNetError(error.message);
+    const r = data as { is_correct: boolean; correct_answer_id: string; answer_id?: string; explanation?: string | null };
     if (guest) expl.current[q.id] = r.explanation ?? null;
     // Couleur et son partent du même événement, dans le même instant : le son est déjà en mémoire.
     play(r.is_correct ? "correct" : "wrong");
-    setLocked((l) => ({ ...l, [q.id]: { answer_id: answerId, is_correct: r.is_correct, correct_answer_id: r.correct_answer_id } }));
+    setLocked((l) => ({ ...l, [q.id]: { answer_id: r.answer_id ?? answerId, is_correct: r.is_correct, correct_answer_id: r.correct_answer_id } }));
     // Pause de lecture du résultat, puis question suivante ; à la dernière, le score est calculé par le serveur.
     setTimeout(() => { if (last) finish(); else { play("swipe"); setI((n) => n + 1); } }, 1000);
   }
@@ -227,8 +235,9 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
               return (
                 <button key={a.id} onClick={() => choose(a.id)} disabled={!!lk || busy}
                   className={`flex min-h-[52px] items-center justify-between gap-2 rounded-xl px-4 py-3 text-left font-semibold transition active:scale-[.98] disabled:cursor-default ${isWrong ? "shake" : ""}`}
-                  style={answerStyle(over, isRight ? "right" : isWrong ? "wrong" : lk && !picked ? "dim" : "idle")}>
+                  style={answerStyle(over, isRight ? "right" : isWrong ? "wrong" : lk && !picked ? "dim" : pending === a.id ? "picked" : "idle")}>
                   <span className="min-w-0 break-words">{a.text}</span>
+                  {!lk && pending === a.id && <Loader2 size={19} className="shrink-0 animate-spin" />}
                   {isRight && <Check size={19} className="shrink-0" style={{ color: rightBadge(over) }} />}
                   {isWrong && <X size={19} className="shrink-0" style={{ color: wrongBadge(over) }} />}
                 </button>
@@ -237,6 +246,7 @@ export default function Play({ params, searchParams }: { params: Promise<{ id: s
           </div>
         </div>
       </div>
+      {netError && <p role="alert" className="relative rounded-lg px-3 py-2 text-center text-sm font-semibold" style={{ background: "var(--card)", color: "var(--bad)" }}>{netError}</p>}
       <div className="relative flex shrink-0 items-center justify-between gap-3 pt-3">
         <button className="btn btn-ghost" onClick={prev} disabled={i === 0} aria-label="Précédente"><ArrowLeft size={18} /></button>
         <p className="text-xs" style={{ color: bg ? "rgba(255,255,255,.8)" : "var(--mute)" }}>Balaie vers la gauche →</p>
