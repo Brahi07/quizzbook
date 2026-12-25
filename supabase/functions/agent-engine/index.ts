@@ -66,7 +66,7 @@ async function listModels(key: string, signal: AbortSignal): Promise<string[]> {
     const names: string[] = (data.models ?? [])
       .filter((m: { supportedGenerationMethods?: string[] }) => m.supportedGenerationMethods?.includes("generateContent"))
       .map((m: { name: string }) => String(m.name).replace(/^models\//, ""));
-    const flash = names.filter((n) => /flash/.test(n) && !/(image|tts|live|audio|robotics|embedding|computer|native|thinking|exp|vision)/.test(n));
+    const flash = names.filter((n) => /flash/.test(n) && !/(image|tts|live|audio|robotics|embedding|computer|native|thinking|exp|vision|omni)/.test(n) && !/^gemini-2/.test(n)); // les 2.x sont fermés aux nouvelles clés
     const desc = (a: string, b: string) => ver(b) - ver(a);
     const stable = flash.filter((n) => !/(preview|latest|lite)/.test(n)).sort(desc);
     const preview = flash.filter((n) => /(preview|latest)/.test(n) && !/lite/.test(n)).sort(desc);
@@ -114,8 +114,9 @@ async function callAI(purpose: Purpose, system: string, user: string, key: strin
   const forced = Deno.env.get("AI_MODEL");
   const list = forced ? [] : await listModels(key, overall);
   const full = list.filter((m) => !/lite/.test(m)), lite = list.filter((m) => /lite/.test(m));
-  // Un modèle « lite » en 2e position : si le plus récent reste muet, on bascule vite sur un modèle rapide.
-  const candidates = forced ? [forced] : [...new Set([lastGood, full[0], lite[0], full[1], "gemini-2.5-flash"].filter((m): m is string => !!m))].slice(0, 4);
+  // Six modèles différents, en alternant complet et « lite » : quand l'un est saturé ou hors quota, un autre répond souvent.
+  const candidates = forced ? [forced] : [...new Set([lastGood, full[0], lite[0], full[1], lite[1], full[2], full[3]].filter((m): m is string => !!m))].slice(0, 6);
+  if (!candidates.length) candidates.push("gemini-flash-latest", "gemini-flash-lite-latest");
   const seen: string[] = [];
   let busy = false, quota = false, keyBad = false;
   for (let pass = 0; pass < 2; pass++) {
